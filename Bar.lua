@@ -240,10 +240,11 @@ local function MenuFrame(parent, w, h)
 	return f
 end
 
-local menu1 = MenuFrame(UIParent, 132, table.getn(S.CATS) * 22 + 12)
-local menu2 = MenuFrame(menu1, 230, MROWS * MROW_H + 12)
+local M1W, M1H = 112, 20
+local menu1 = MenuFrame(UIParent, M1W + 12, table.getn(S.CATS) * M1H + 12)
+local menu2 = MenuFrame(UIParent, 230, MROWS * MROW_H + 12)
 menu2:EnableMouseWheel(true)
-menu2:SetPoint("BOTTOMLEFT", menu1, "BOTTOMRIGHT", -2, 0)
+local catRows = {}
 local m2data, m2off = {}, 0
 
 local function BuildMenuData(cat)
@@ -333,7 +334,11 @@ for i = 1, MROWS do
 	m2rows[i] = r
 end
 
-local function OpenCat(cat)
+local function OpenCat(cat, row)
+	row = row or catRows[cat]
+	for k, r in pairs(catRows) do
+		if k == cat then r.sel:Show() else r.sel:Hide() end
+	end
 	m2data = BuildMenuData(cat)
 	m2off = 0
 	-- start with the open page in view
@@ -347,15 +352,25 @@ local function OpenCat(cat)
 	end
 	local rows = table.getn(m2data)
 	if rows > MROWS then rows = MROWS end
-	menu2:SetHeight(rows * MROW_H + 12)
+	local h = rows * MROW_H + 12
+	menu2:SetHeight(h)
+	-- beside the category menu with a small gap, bottoms level, growing upward
+	menu2:ClearAllPoints()
+	menu2:SetPoint("BOTTOMLEFT", menu1, "BOTTOMRIGHT", 3, 0)
 	menu2:Show()
 	FillMenu2()
 end
 
 for i = 1, table.getn(S.CATS) do
 	local r = CreateFrame("Button", nil, menu1)
-	r:SetWidth(120); r:SetHeight(22)
-	r:SetPoint("TOPLEFT", menu1, "TOPLEFT", 6, -6 - (i - 1) * 22)
+	r:SetWidth(M1W); r:SetHeight(M1H)
+	r:SetPoint("TOPLEFT", menu1, "TOPLEFT", 6, -6 - (i - 1) * M1H)
+	r.sel = r:CreateTexture(nil, "BACKGROUND")
+	r.sel:SetAllPoints(r)
+	r.sel:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
+	r.sel:SetVertexColor(S.BLUE[1], S.BLUE[2], S.BLUE[3], .22)
+	r.sel:Hide()
+	catRows[S.CATS[i][1]] = r
 	local hl = r:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(r)
 	hl:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
@@ -364,8 +379,8 @@ for i = 1, table.getn(S.CATS) do
 	t:SetPoint("LEFT", r, "LEFT", 6, 0)
 	t:SetText(S.CATS[i][2])
 	r.cat = S.CATS[i][1]
-	r:SetScript("OnEnter", function() OpenCat(this.cat) end)
-	r:SetScript("OnClick", function() OpenCat(this.cat) end)
+	r:SetScript("OnEnter", function() OpenCat(this.cat, this) end)
+	r:SetScript("OnClick", function() OpenCat(this.cat, this) end)
 end
 
 -- close when the mouse has been away from the flyout for a moment
@@ -384,10 +399,11 @@ nameBtn:SetScript("OnClick", function()
 	if arg1 ~= "RightButton" then return end
 	if menu1:IsShown() then menu1:Hide(); return end
 	menu1:ClearAllPoints()
-	menu1:SetPoint("BOTTOMLEFT", nameBtn, "TOPLEFT", 0, 4)
+	menu1:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4)
 	away = 0
 	menu1:Show()
 	OpenCat(S.CatOf(S.db.last))
+	S.After(.05, function() if menu1:IsShown() and menu2:IsShown() then OpenCat(S.CatOf(S.db.last)) end end)
 end)
 nameBtn:SetScript("OnEnter", function()
 	GameTooltip:SetOwner(this, "ANCHOR_TOP")
