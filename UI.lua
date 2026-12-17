@@ -163,9 +163,13 @@ S.AddSpin(logoRing, logoFrame, "ring")
 
 local title = Config:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 title:SetPoint("TOP", Config, "TOP", 16, -18)
+title:SetWidth(280); title:SetHeight(20)
+title:SetJustifyH("CENTER")
 title:SetText("SHRaidOrganizer")
 local byline = Config:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 byline:SetPoint("TOP", title, "BOTTOM", 0, -2)
+byline:SetWidth(200); byline:SetHeight(12)   -- fixed size: an auto-sized line can wrap and lose the name when the window is scaled
+byline:SetJustifyH("CENTER")
 byline:SetText("by Fayz")
 local statusLine = Config:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 statusLine:SetPoint("TOP", byline, "BOTTOM", 0, -4)
@@ -190,6 +194,18 @@ local function MakeButton(name, parent, text, x, y, w, fn)
 	b:SetWidth(w); b:SetHeight(22)
 	b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 	b:SetText(text)
+	-- a smaller label, and never narrower than its text (a UI skin can enlarge the default font)
+	local fs = b:GetFontString()
+	if fs then
+		fs:SetFont("Fonts\\FRIZQT__.TTF", 11)
+		-- tie the label to the button's edges, so its width follows the button at any window scale
+		fs:ClearAllPoints()
+		fs:SetPoint("LEFT", b, "LEFT", 3, 0)
+		fs:SetPoint("RIGHT", b, "RIGHT", -3, 0)
+		fs:SetJustifyH("CENTER")
+		local need = (fs:GetStringWidth() or 0) * 1.2 + 22   -- slack: glyphs get wider at some window scales
+		if need > w then b:SetWidth(need) end
+	end
 	b:SetScript("OnClick", fn)
 	return b
 end
@@ -560,7 +576,15 @@ local function RefreshGrid()
 	gridBar:SetMinMaxValues(0, maxOff)
 	gridBar:SetValue(UI.rowOff)
 	gridBusy = false
-	if maxOff > 0 then gridBar:Show() else gridBar:Hide() end
+	-- the bar is always there; under a full page it just does nothing
+	gridBar:Show()
+	if maxOff > 0 then
+		gridBar:EnableMouse(true)
+		gridBar:GetThumbTexture():SetAlpha(.9)
+	else
+		gridBar:EnableMouse(false)
+		gridBar:GetThumbTexture():SetAlpha(.25)
+	end
 	for i = 1, NSLOTS do
 		local b = slots[i]
 		local n = UI.rowOff * COLS + i
@@ -580,7 +604,6 @@ local function RefreshGrid()
 end
 
 local function GridWheel()
-	if not gridBar:IsShown() then return end
 	local _, maxOff = gridBar:GetMinMaxValues()
 	local v = (UI.rowOff or 0) - arg1
 	if v < 0 then v = 0 end
@@ -677,18 +700,34 @@ iconBtn:SetScript("OnEnter", function()
 end)
 iconBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-nameEdit = MakeEdit("SHRONameEdit", macros, 60, -200, 106, 16, function() EditorChanged() end)
+nameEdit = MakeEdit("SHRONameEdit", macros, 60, -200, 140, 16, function() EditorChanged() end)
 
-local shareBtn = MakeButton("SHROShareButton", macros, "Share", 170, -198, 62, function()
+local shareBtn = MakeButton("SHROShareButton", macros, "Share", 208, -198, 70, function()
 	if UI.OpenShare then UI.OpenShare() end
 end)
-MakeButton("SHROPostButton", macros, "Post", 236, -198, 56, function()
-	S.PostSlot(Key(), UI.sel)
-end)
-MakeButton("SHROClearButton", macros, "Clear", 296, -198, 58, function()
-	S.db.macros[Key()] = S.db.macros[Key()] or {}
-	S.db.macros[Key()][UI.sel] = nil
-	UI.Refresh()
+StaticPopupDialogs["SHRO_DELETE_BUTTON"] = {
+	text = "Delete the button \"%s\"? This cannot be undone.",
+	button1 = "Delete",
+	button2 = "Cancel",
+	OnAccept = function()
+		local key, n = UI.delKey, UI.delIdx
+		if key and n and S.db.macros[key] then
+			S.db.macros[key][n] = nil
+			UI.Refresh()
+		end
+	end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+MakeButton("SHRODeleteButton", macros, "Delete", 282, -198, 70, function()
+	local m = S.GetSlot(Key(), UI.sel)
+	if not S.SlotUsed(m) then return end
+	local nm = S.Trim(m.name)
+	if nm == "" then nm = "(no name)" end
+	UI.delKey, UI.delIdx = Key(), UI.sel
+	StaticPopup_Show("SHRO_DELETE_BUTTON", nm)
 end)
 
 -- helpers row: marks, player, template
@@ -725,15 +764,22 @@ MakeButton("SHROInsertPlayer", macros, "Player", 212, -226, 70, function()
 	end) end
 end)
 MakeButton("SHROInsertTemplate", macros, "Template", 286, -226, 76, function()
-	local text = S.Template(nameEdit:GetText())
+	local line = "/raid ***ASSIGNMENTS***"
+	local cur = textEdit:GetText() or ""
+	-- already the first line: nothing to add
+	if string.sub(cur, 1, string.len(line)) == line then textEdit:SetFocus(); return end
+	if S.Trim(cur) == "" then
+		textEdit:SetText(line)
+	else
+		textEdit:SetText(line .. "\n" .. cur)
+	end
 	textEdit:SetFocus()
-	if S.Trim(textEdit:GetText()) ~= "" then textEdit:Insert("\n") end
-	textEdit:Insert(text)
 end)
 
 MakeLabel(macros, "Enter commands, one per line (/raid, /rw, /p, /s, /g):", 10, -256, "GameFontNormalSmall")
 counter = macros:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 counter:SetPoint("TOPRIGHT", macros, "TOPRIGHT", -12, -257)
+counter:SetWidth(120); counter:SetHeight(12); counter:SetJustifyH("RIGHT")
 
 local box = CreateFrame("Frame", nil, macros)
 box:SetPoint("TOPLEFT", macros, "TOPLEFT", 10, -272)
@@ -1638,12 +1684,8 @@ end)
 local function UpdateStatus()
 	if S.db.preview then
 		statusLine:SetText("|cffffff00Preview mode: nothing is sent|r")
-	elseif GetNumRaidMembers() > 0 then
-		statusLine:SetText("|cff66ff66Posting to raid chat|r")
-	elseif GetNumPartyMembers() > 0 then
-		statusLine:SetText("|cff66ff66Posting to party chat|r")
 	else
-		statusLine:SetText("|cff999999Not in a group|r")
+		statusLine:SetText("")
 	end
 end
 

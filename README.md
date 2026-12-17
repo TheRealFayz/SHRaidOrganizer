@@ -10,7 +10,7 @@ SHRaidOrganizer replaces the weekly raid spreadsheet and the pile of hand-made m
 - A Personal section (General, Class, PvP, Misc) for your own buttons that are not tied to a raid. Sections are ordered Raids, Dungeons, World Bosses, Personal.
 - Unlimited buttons per encounter. The grid scrolls with the mouse wheel or its scroll bar, and you can drag buttons to rearrange them.
 - Macro-style editor: name, icon and a multi-line text box. The icon picker offers every icon the game's own macro window offers, with search.
-- Raid mark shortcuts (`{Skull}`, `{Cross}` and so on) and an assignments / kill order template.
+- Raid mark shortcuts (`{Skull}`, `{Cross}` and so on), and a Template button that adds the `/raid ***ASSIGNMENTS***` header to the top of a button. Delete asks for confirmation.
 - Paging action bar that follows your selected raid, dungeon or boss. It is scalable (50-200%), holds 1-15 buttons, can be locked, and fades after 3 seconds when idle (fading can be switched off).
 - Swap an absent player's name across every button of an encounter in one step.
 - Roster tab: import your Raid-Helper composition, invite everyone, and sort them into raid groups. A saved nickname list maps names such as Discord names to character names.
@@ -40,7 +40,7 @@ After an update that adds files, restart the game fully. `/reload` is not enough
 
 Supported chat commands: `/raid`, `/rw`, `/p`, `/s`, `/y`, `/g`, `/o`, `/bg`. Without assist or leader, `/rw` falls back to `/raid`. Long lines are split automatically.
 
-3. Click a button (or use the Post button) to send it. The click behaviour can be swapped in Settings.
+3. Right-click a button to post it (left-click selects it for editing). The click behaviour can be swapped in Settings, and the tooltip always shows which click does what.
 4. Drag a button onto the action bar to keep it within reach. The bar pages with the encounter, so each raid has its own set. Right-click the name above the bar to jump to any raid, dungeon or boss.
 
 ### Roster
@@ -63,7 +63,7 @@ Import your raid composition from Raid-Helper, invite everyone and sort them int
 
 ### Sharing
 
-Press Share next to the Post button, type a player name (or use My target), then send the selected button or all buttons of the open encounter. The other player sees an Accept / Decline prompt. A single button is added to the encounter they have open, and a whole raid goes to the same encounter on their side. Nothing they already have is replaced.
+Press Share next to the name box, type a player name (or use My target), then send the selected button or all buttons of the open encounter. The other player sees an Accept / Decline prompt. A single button is added to the encounter they have open, and a whole raid goes to the same encounter on their side. Nothing they already have is replaced.
 
 The data is sent as hidden whispers and is filtered from the chat windows. A player without the addon would see the raw whisper text, so both players need SHRaidOrganizer.
 
