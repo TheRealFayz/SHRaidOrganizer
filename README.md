@@ -22,6 +22,8 @@ SHRaidOrganizer replaces the weekly raid spreadsheet and the pile of hand-made m
 1. Download this repository as a ZIP, unpack it, and rename the folder to `SHRaidOrganizer` (remove any `-main` ending). Put it in `Interface\AddOns`.
 2. Start the game. Open the addon with the minimap button or `/shro`.
 
+**Optional: full icon library.** The addon works on its own. If you also install the [ClassicAPI](https://github.com/brues-code/ClassicAPI) addon (folder `!!!ClassicAPI`), the icon picker offers the full set of about 28,000 icons, the same ones the game's macro window shows when ClassicAPI is present. Without it you still get the icons of your own spellbook and talents plus the game's standard macro icons, and you can always type an icon path by hand.
+
 After an update that adds files, restart the game fully. `/reload` is not enough.
 
 ## Using it

@@ -2,6 +2,7 @@
 ## Title: SHRaidOrganizer
 ## Notes: Raid assignments and kill orders per boss. Edit them here, post them to raid chat with one click.
 ## Author: Fayz
+## OptionalDeps: !!!ClassicAPI
 ## SavedVariables: SHRaidOrganizerDB
 
 Core.lua
