@@ -7,12 +7,13 @@ SHRaidOrganizer replaces the weekly raid spreadsheet and the pile of hand-made m
 ## Features
 
 - Raid, dungeon and world boss lists for OctoWoW. Dungeons are in level order with level ranges, and world bosses show their location.
-- Unlimited buttons per encounter. The grid scrolls, and you can drag buttons to rearrange them.
+- A Personal section (General, Class, PvP, Misc) for your own buttons that are not tied to a raid. Sections are ordered Raids, Dungeons, World Bosses, Personal.
+- Unlimited buttons per encounter. The grid scrolls with the mouse wheel or its scroll bar, and you can drag buttons to rearrange them.
 - Macro-style editor: name, icon and a multi-line text box. The icon picker offers every icon the game's own macro window offers, with search.
 - Raid mark shortcuts (`{Skull}`, `{Cross}` and so on) and an assignments / kill order template.
 - Paging action bar that follows your selected raid, dungeon or boss. It is scalable (50-200%), holds 1-15 buttons, can be locked, and fades after 3 seconds when idle (fading can be switched off).
 - Swap an absent player's name across every button of an encounter in one step.
-- Roster tab: paste a roster, invite everyone, and sort them into raid groups. A saved nickname list maps names such as Discord names to character names.
+- Roster tab: import your Raid-Helper composition, invite everyone, and sort them into raid groups. A saved nickname list maps names such as Discord names to character names.
 - Share one button, or a whole raid, with another player who has the addon. They are asked first, and what they accept is added to their buttons without replacing any.
 - Preview mode to test posts in your own chat instead of the group.
 
@@ -25,7 +26,7 @@ After an update that adds files, restart the game fully. `/reload` is not enough
 
 ## Using it
 
-1. Use the first dropdown for Raids, World Bosses or Dungeons, and the second to pick the encounter. The last choice is remembered per category.
+1. Use the first dropdown for Raids, Dungeons, World Bosses or Personal, and the second to pick the encounter. The last choice is remembered per category.
 2. Click an empty button, give it a name and an icon, and write the text in the editor. One command per line:
 
 ```
@@ -42,15 +43,21 @@ Supported chat commands: `/raid`, `/rw`, `/p`, `/s`, `/y`, `/g`, `/o`, `/bg`. Wi
 
 ### Roster
 
-Open the Roster tab, paste your roster and use Invite all and Arrange groups.
+Import your raid composition from Raid-Helper, invite everyone and sort them into raid groups.
 
-The expected format is one group of five per line, separated by commas:
+**Export from Raid-Helper**
 
+1. On the Raid-Helper signup post in Discord, click the **Comp** button, then **Visit Site**.
+2. On the site, export your composition with the layout **Groups as columns, players side by side** and the **comma** delimiter.
+3. Copy the result, open the Roster tab in the addon and paste it in.
+4. Use **Invite all** to invite everyone, then **Arrange groups** to put them in the right raid groups.
+
+**How the export is read**
+
+- Each line is one group of five, separated by commas.
 - `-` is an empty slot.
 - `A / B` means two characters for one person. The one already in your raid is used, otherwise the first is invited.
-- If a name in the export is not a character name, add it to the Nicknames list once and it is translated from then on.
-
-If your composition tool has export options, choose "Groups as columns, players side by side" with a comma as the delimiter.
+- If a name in the export is not a character name (for example a Discord name), add it to the Nicknames list once and it is translated from then on.
 
 ### Sharing
 

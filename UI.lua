@@ -285,6 +285,53 @@ local function WheelOf(sf, step)
 	end
 end
 
+-- a plain scroll bar (drawn from solid colour, so a UI skin cannot change it). Counts in rows.
+local function MakeBar(parent, top, bottom)
+	local bar = CreateFrame("Slider", nil, parent)
+	bar:SetWidth(12)
+	bar:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -top)
+	bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -6, bottom)
+	bar:SetOrientation("VERTICAL")
+	bar:SetMinMaxValues(0, 0)
+	bar:SetValueStep(1)
+	bar:SetValue(0)
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
+	bg:SetAllPoints(bar)
+	bg:SetVertexColor(0, 0, 0, .5)
+	bar:SetThumbTexture("Interface\\ChatFrame\\ChatFrameBackground")
+	local th = bar:GetThumbTexture()
+	th:SetWidth(10); th:SetHeight(24)
+	th:SetVertexColor(S.BLUE[1], S.BLUE[2], S.BLUE[3], .9)
+	bar.off = 0
+	function bar:Setup(total, visible)
+		local max = total - visible
+		if max < 0 then max = 0 end
+		if self.off > max then self.off = max end
+		if self.off < 0 then self.off = 0 end
+		self.busy = true
+		self:SetMinMaxValues(0, max)
+		self:SetValue(self.off)
+		self.busy = false
+		self.max = max
+		if max > 0 then self:Show() else self:Hide() end
+	end
+	function bar:Wheel(rows)
+		local v = self.off - rows
+		if v < 0 then v = 0 end
+		if v > (self.max or 0) then v = self.max or 0 end
+		if v == self.off then return end
+		self.off = v
+		if self.onchange then self.onchange() end
+	end
+	bar:SetScript("OnValueChanged", function()
+		if this.busy then return end
+		this.off = math.floor(arg1 + .5)
+		if this.onchange then this.onchange() end
+	end)
+	return bar
+end
+
 -- a small down arrow drawn from solid lines, so no game texture (which a UI skin may change) is needed
 local function GoldHover(b)
 	b:SetScript("OnEnter", function() this:SetBackdropBorderColor(1, .82, 0, 1) end)
@@ -852,7 +899,7 @@ local rosterHelp = rosterPane:CreateFontString(nil, "ARTWORK", "GameFontNormalSm
 rosterHelp:SetPoint("TOPLEFT", rosterPane, "TOPLEFT", 10, -8)
 rosterHelp:SetWidth(352); rosterHelp:SetHeight(60)
 rosterHelp:SetJustifyH("LEFT"); rosterHelp:SetJustifyV("TOP")
-rosterHelp:SetText("To export: in the composition tool pick \"Groups as columns, players side by side\" with a comma as the delimiter, copy the result and paste it here. Each line is one group of five. A \"-\" is an empty slot. \"A / B\" means two characters for one person: the one already in your raid is used, otherwise the first is invited.")
+rosterHelp:SetText("From Raid-Helper: on the Discord signup click Comp, then Visit Site. Export the comp as \"Groups as columns, players side by side\" with a comma delimiter and paste it here. A \"-\" is an empty slot. \"A / B\" is two characters for one person: the one already in your raid is used, otherwise the first.")
 
 local rosterBox = CreateFrame("Frame", nil, rosterPane)
 rosterBox:SetPoint("TOPLEFT", rosterPane, "TOPLEFT", 10, -72)
@@ -1134,9 +1181,7 @@ local pick = MakeOverlay("SHROPicker", 10)
 local pickData = {}
 local pickFilter
 
-local pickScroll = CreateFrame("ScrollFrame", "SHROPickScroll", pick, "FauxScrollFrameTemplate")
-pickScroll:SetPoint("TOPLEFT", pick, "TOPLEFT", 4, -38)
-pickScroll:SetPoint("BOTTOMRIGHT", pick, "BOTTOMRIGHT", -22, 4)
+local pickBar = MakeBar(pick, 40, 6)
 
 local function BuildPickData()
 	pickData = {}
@@ -1171,8 +1216,8 @@ end
 local pickRows = {}
 local function UpdatePick()
 	local n = table.getn(pickData)
-	FauxScrollFrame_Update(pickScroll, n, PROWS, PROW_H)
-	local off = FauxOffset(pickScroll)
+	pickBar:Setup(n, PROWS)
+	local off = pickBar.off
 	for i = 1, PROWS do
 		local row, d = pickRows[i], pickData[off + i]
 		if d then
@@ -1201,9 +1246,7 @@ local function UpdatePick()
 	end
 end
 
-pickScroll:SetScript("OnVerticalScroll", function()
-	FauxScrollFrame_OnVerticalScroll(PROW_H, UpdatePick)
-end)
+pickBar.onchange = UpdatePick
 
 for i = 1, PROWS do
 	local b = CreateFrame("Button", nil, pick)
@@ -1221,7 +1264,7 @@ for i = 1, PROWS do
 	b.right = b:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 	b.right:SetPoint("RIGHT", b, "RIGHT", -6, 0)
 	b.right:SetWidth(80); b.right:SetHeight(12); b.right:SetJustifyH("RIGHT")
-	b:SetScript("OnMouseWheel", WheelOf(pickScroll, PROW_H * 3))
+	b:SetScript("OnMouseWheel", function() pickBar:Wheel(arg1 * 3) end)
 	b:SetScript("OnClick", function()
 		local d = this.data
 		if d and d.key then
@@ -1233,12 +1276,12 @@ for i = 1, PROWS do
 	end)
 	pickRows[i] = b
 end
-pick:SetScript("OnMouseWheel", WheelOf(pickScroll, PROW_H * 3))
+pick:SetScript("OnMouseWheel", function() pickBar:Wheel(arg1 * 3) end)
 
 MakeLabel(pick, "Search", 10, -14, "GameFontNormalSmall")
 pickFilter = MakeEdit("SHROPickFilter", pick, 54, -10, 200, 30, function()
 	BuildPickData()
-	ScrollTo0(pickScroll)
+	pickBar.off = 0
 	UpdatePick()
 end)
 MakeButton("SHROPickClose", pick, "Close", 292, -9, 66, function() pick:Hide() end)
@@ -1247,7 +1290,7 @@ local function OpenPicker()
 	if pick:IsShown() then pick:Hide(); return end
 	pickFilter:SetText("")
 	BuildPickData()
-	ScrollTo0(pickScroll)
+	pickBar.off = 0
 	UpdatePick()
 	pick:Show()
 end
@@ -1373,17 +1416,15 @@ local function BuildIcons()
 	end
 end
 
-local ipScroll = CreateFrame("ScrollFrame", "SHROIconScroll", ipick, "FauxScrollFrameTemplate")
-ipScroll:SetPoint("TOPLEFT", ipick, "TOPLEFT", 4, -38)
-ipScroll:SetPoint("BOTTOMRIGHT", ipick, "BOTTOMRIGHT", -22, 4)
+local ipBar = MakeBar(ipick, 40, 6)
 local ipCount = ipick:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 ipCount:SetPoint("BOTTOMLEFT", ipick, "BOTTOMLEFT", 10, 8)
 local ipBtns = {}
 
 local function UpdateIcons()
 	local rows = math.ceil(table.getn(iconView) / ICOLS)
-	FauxScrollFrame_Update(ipScroll, rows, IROWS, IPITCH)
-	local off = FauxOffset(ipScroll)
+	ipBar:Setup(rows, IROWS)
+	local off = ipBar.off
 	for i = 1, IROWS * ICOLS do
 		local b = ipBtns[i]
 		local idx = iconView[off * ICOLS + i]
@@ -1406,7 +1447,7 @@ local function FilterIcons()
 	for i = 1, table.getn(iconList) do
 		if f == "" or string.find(iconLower[i], f, 1, true) then table.insert(iconView, i) end
 	end
-	ScrollTo0(ipScroll)
+	ipBar.off = 0
 	UpdateIcons()
 end
 
@@ -1417,10 +1458,8 @@ local function ChooseIcon(path)
 	UI.Refresh()
 end
 
-ipScroll:SetScript("OnVerticalScroll", function()
-	FauxScrollFrame_OnVerticalScroll(IPITCH, UpdateIcons)
-end)
-ipick:SetScript("OnMouseWheel", WheelOf(ipScroll, IPITCH * 2))
+ipBar.onchange = UpdateIcons
+ipick:SetScript("OnMouseWheel", function() ipBar:Wheel(arg1 * 2) end)
 
 for i = 1, IROWS * ICOLS do
 	local col = math.mod(i - 1, ICOLS)
@@ -1433,7 +1472,7 @@ for i = 1, IROWS * ICOLS do
 	b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
 	AddBlend(b:GetHighlightTexture())
 	b:EnableMouseWheel(true)
-	b:SetScript("OnMouseWheel", WheelOf(ipScroll, IPITCH * 2))
+	b:SetScript("OnMouseWheel", function() ipBar:Wheel(arg1 * 2) end)
 	b:SetScript("OnClick", function() if this.path then ChooseIcon(this.path) end end)
 	b:SetScript("OnEnter", function()
 		if not this.path then return end
@@ -1486,8 +1525,18 @@ for i = 1, table.getn(TABS) do
 	bg:SetWidth(64); bg:SetHeight(64)
 	bg:SetPoint("TOPLEFT", t, "TOPLEFT", -3, 11)
 	t:SetNormalTexture(info.icon)
-	t:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
-	AddBlend(t:GetHighlightTexture())
+	t.edge = {}
+	for e = 1, 4 do
+		local x = t:CreateTexture(nil, "OVERLAY")
+		x:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
+		x:SetVertexColor(1, .82, 0, 1)
+		x:Hide()
+		t.edge[e] = x
+	end
+	t.edge[1]:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0); t.edge[1]:SetPoint("TOPRIGHT", t, "TOPRIGHT", 0, 0); t.edge[1]:SetHeight(2)
+	t.edge[2]:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, 0); t.edge[2]:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 0, 0); t.edge[2]:SetHeight(2)
+	t.edge[3]:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0); t.edge[3]:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, 0); t.edge[3]:SetWidth(2)
+	t.edge[4]:SetPoint("TOPRIGHT", t, "TOPRIGHT", 0, 0); t.edge[4]:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 0, 0); t.edge[4]:SetWidth(2)
 	t:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
 	AddBlend(t:GetCheckedTexture())
 	t.key = info.key
@@ -1498,11 +1547,15 @@ for i = 1, table.getn(TABS) do
 		UI.Refresh()
 	end)
 	t:SetScript("OnEnter", function()
+		for e = 1, 4 do this.edge[e]:Show() end
 		GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
 		GameTooltip:SetText(this.tip)
 		GameTooltip:Show()
 	end)
-	t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	t:SetScript("OnLeave", function()
+		for e = 1, 4 do this.edge[e]:Hide() end
+		GameTooltip:Hide()
+	end)
 	tabs[i] = t
 end
 

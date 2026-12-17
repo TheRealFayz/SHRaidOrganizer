@@ -48,7 +48,7 @@ end
 
 local function KnownKey(key)
 	for i = 1, table.getn(S.INSTANCES) do
-		if S.INSTANCES[i].key == key then return true end
+		if S.INSTANCES[i][1] == key then return true end
 	end
 	return false
 end

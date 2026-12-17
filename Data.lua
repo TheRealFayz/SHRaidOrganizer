@@ -14,6 +14,7 @@ S.GROUPS = {
 	{ "raid", "Raids" },
 	{ "dungeon", "Dungeons" },
 	{ "world", "World Bosses" },
+	{ "personal", "Personal" },
 }
 
 -- key, name, group
@@ -78,13 +79,20 @@ S.INSTANCES = {
 	{ "tae", "Taerar (Ashenvale, Duskwood, Feralas, or The Hinterlands)", "world" },
 	{ "cow", "The Cow King (Mumu Grove / Elwynn Forest)", "world" },
 	{ "yso", "Ysondre (Ashenvale, Duskwood, Feralas, or The Hinterlands)", "world" },
+
+	-- your own buttons, not tied to a raid
+	{ "pgen", "General", "personal" },
+	{ "pcls", "Class", "personal" },
+	{ "ppvp", "PvP", "personal" },
+	{ "pmisc", "Misc", "personal" },
 }
 
 -- the first dropdown: category, and which groups of the list it holds
 S.CATS = {
 	{ "raid", "Raids", { "raid" } },
-	{ "world", "World Bosses", { "world" } },
 	{ "dungeon", "Dungeons", { "dungeon" } },
+	{ "world", "World Bosses", { "world" } },
+	{ "personal", "Personal", { "personal" } },
 }
 
 function S.CatOf(key)
