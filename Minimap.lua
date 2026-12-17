@@ -45,6 +45,12 @@ button:SetScript("OnEnter", function()
 		GameTooltip:AddLine(S.InstanceName(S.db.last) .. ": " .. S.CountUsed(S.db.last) .. " buttons", 1, 1, 1)
 		if S.db.preview then GameTooltip:AddLine("Preview mode is on", 1, 1, 0) end
 	end
+	if S.Att and S.Att.db and S.Att.ActiveNight then
+		local night, raid = S.Att.ActiveNight()
+		if night then
+			GameTooltip:AddLine("Attendance: tracking " .. raid .. ", " .. S.Att.NightSize(night) .. " present", .25, 1, .25)
+		end
+	end
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine("Click to open", .6, .6, .6)
 	GameTooltip:AddLine("Right-click and drag to move", .6, .6, .6)

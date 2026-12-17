@@ -25,8 +25,11 @@ UI.tab = "macros"
 local TABS = {
 	{ key = "macros", tip = "Strategies", icon = "Interface\\Icons\\INV_Misc_Note_01" },
 	{ key = "roster", tip = "Roster: invite and arrange groups", icon = "Interface\\Icons\\INV_Letter_15" },
-	{ key = "players", tip = "Players: swap someone out", icon = "Interface\\Icons\\INV_Misc_GroupNeedMore" },
-	{ key = "settings", tip = "Settings", icon = "Interface\\Icons\\INV_Misc_Gear_01" },
+	-- attendance (merged in from SHAttendance); its panes are built in AttUI.lua
+	{ key = "att_standings", tip = "Attendance for the chosen raid", icon = "Interface\\Icons\\Ability_Warrior_RallyingCry" },
+	{ key = "att_tonight", tip = "Raid night: who is here now", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01" },
+	{ key = "att_history", tip = "Past raid nights", icon = "Interface\\Icons\\INV_Misc_Book_09" },
+	{ key = "settings", tip = "Settings: strategies, attendance, guild sync", icon = "Interface\\Icons\\INV_Misc_Gear_01" },
 }
 
 local BOX_BACKDROP = {
@@ -186,6 +189,12 @@ inset:SetBackdropColor(0, 0, 0, .5)
 inset:SetBackdropBorderColor(.4, .4, .4, 1)
 inset:EnableMouse(true)
 
+-- handles the attendance panes (AttUI.lua) build on
+UI.Config = Config
+UI.inset = inset
+UI.statusLine = statusLine
+UI.BOX_BACKDROP = BOX_BACKDROP
+
 -------------------------------------------------------------------------------
 -- Widget helpers
 -------------------------------------------------------------------------------
@@ -301,25 +310,40 @@ local function WheelOf(sf, step)
 	end
 end
 
--- a plain scroll bar (drawn from solid colour, so a UI skin cannot change it). Counts in rows.
-local function MakeBar(parent, top, bottom)
-	local bar = CreateFrame("Slider", nil, parent)
-	bar:SetWidth(12)
-	bar:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -top)
-	bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -6, bottom)
-	bar:SetOrientation("VERTICAL")
+-- the game's own scroll bar (arrow buttons and knob), the same one the text box uses. Counts in rows.
+local barCount = 0
+local function StdBar(parent, name)
+	local bar = CreateFrame("Slider", name, parent, "UIPanelScrollBarTemplate")
+	-- the template scrolls its parent as a scroll frame; ours is not one, so drop that first
+	bar:SetScript("OnValueChanged", function() end)
 	bar:SetMinMaxValues(0, 0)
 	bar:SetValueStep(1)
 	bar:SetValue(0)
-	local bg = bar:CreateTexture(nil, "BACKGROUND")
-	bg:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
-	bg:SetAllPoints(bar)
-	bg:SetVertexColor(0, 0, 0, .5)
-	bar:SetThumbTexture("Interface\\ChatFrame\\ChatFrameBackground")
-	local th = bar:GetThumbTexture()
-	th:SetWidth(10); th:SetHeight(24)
-	th:SetVertexColor(S.BLUE[1], S.BLUE[2], S.BLUE[3], .9)
+	bar.up = getglobal(name .. "ScrollUpButton")
+	bar.down = getglobal(name .. "ScrollDownButton")
+	return bar
+end
+
+-- the up/down buttons and the knob show what can still be scrolled
+local function BarState(bar, off, max)
+	if max > 0 then
+		if off > 0 then bar.up:Enable() else bar.up:Disable() end
+		if off < max then bar.down:Enable() else bar.down:Disable() end
+		bar:GetThumbTexture():Show()
+	else
+		bar.up:Disable(); bar.down:Disable()
+		bar:GetThumbTexture():Hide()
+	end
+end
+
+local function MakeBar(parent, top, bottom)
+	barCount = barCount + 1
+	local bar = StdBar(parent, "SHROBar" .. barCount)
+	bar:SetWidth(16)
+	bar:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -(top + 16))
+	bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -6, bottom + 16)
 	bar.off = 0
+	bar.max = 0
 	function bar:Setup(total, visible)
 		local max = total - visible
 		if max < 0 then max = 0 end
@@ -330,7 +354,7 @@ local function MakeBar(parent, top, bottom)
 		self:SetValue(self.off)
 		self.busy = false
 		self.max = max
-		if max > 0 then self:Show() else self:Hide() end
+		BarState(self, self.off, max)
 	end
 	function bar:Wheel(rows)
 		local v = self.off - rows
@@ -338,15 +362,32 @@ local function MakeBar(parent, top, bottom)
 		if v > (self.max or 0) then v = self.max or 0 end
 		if v == self.off then return end
 		self.off = v
+		self.busy = true
+		self:SetValue(v)
+		self.busy = false
+		BarState(self, v, self.max or 0)
 		if self.onchange then self.onchange() end
 	end
+	bar.up:SetScript("OnClick", function() bar:Wheel(1) end)
+	bar.down:SetScript("OnClick", function() bar:Wheel(-1) end)
 	bar:SetScript("OnValueChanged", function()
 		if this.busy then return end
 		this.off = math.floor(arg1 + .5)
+		BarState(this, this.off, this.max or 0)
 		if this.onchange then this.onchange() end
 	end)
 	return bar
 end
+
+-- put the scroll bar of a text box scroll frame 6 from the box's right edge, arrows inside its top and bottom
+local function PlaceBoxBar(scrollName, box)
+	local sb = getglobal(scrollName .. "ScrollBar")
+	if not sb then return end
+	sb:ClearAllPoints()
+	sb:SetPoint("TOPRIGHT", box, "TOPRIGHT", -6, -22)
+	sb:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -6, 22)
+end
+UI.PlaceBoxBar = PlaceBoxBar
 
 -- a small down arrow drawn from solid lines, so no game texture (which a UI skin may change) is needed
 local function GoldHover(b)
@@ -380,6 +421,7 @@ ddText:SetWidth(W - 36 - 130 - 40); ddText:SetHeight(14)
 ddText:SetJustifyH("LEFT")
 MakeArrow(dd)
 GoldHover(dd)
+UI.dd = dd
 
 -- first dropdown: Raids / World Bosses / Dungeons
 local cat = CreateFrame("Frame", "SHROCategoryButton", Config)
@@ -395,6 +437,7 @@ catText:SetWidth(90); catText:SetHeight(14)
 catText:SetJustifyH("LEFT")
 MakeArrow(cat)
 GoldHover(cat)
+UI.cat = cat
 
 local catMenu = CreateFrame("Frame", "SHROCategoryMenu", Config)
 catMenu:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -432,7 +475,7 @@ end)
 -------------------------------------------------------------------------------
 local macros = MakePane()
 local slots = {}
-local nameEdit, textEdit, iconBtn, iconTex, counter
+local nameEdit, textEdit, iconBtn, iconTex, counter, textScroll
 
 local function Key() return S.db.last end
 
@@ -578,13 +621,7 @@ local function RefreshGrid()
 	gridBusy = false
 	-- the bar is always there; under a full page it just does nothing
 	gridBar:Show()
-	if maxOff > 0 then
-		gridBar:EnableMouse(true)
-		gridBar:GetThumbTexture():SetAlpha(.9)
-	else
-		gridBar:EnableMouse(false)
-		gridBar:GetThumbTexture():SetAlpha(.25)
-	end
+	BarState(gridBar, UI.rowOff, maxOff)
 	for i = 1, NSLOTS do
 		local b = slots[i]
 		local n = UI.rowOff * COLS + i
@@ -613,28 +650,18 @@ local function GridWheel()
 	if GameTooltip:IsOwned(this) then SlotTip(this) end
 end
 
--- scroll bar: plain drawn so the UI skin does not recolour it
-gridBar = CreateFrame("Slider", "SHROGridBar", macros)
-gridBar:SetWidth(12)
-gridBar:SetHeight(4 * (BTN + SP) - SP)
-gridBar:SetPoint("TOPLEFT", macros, "TOPLEFT", 10 + COLS * (BTN + SP) + 2, -10)
-gridBar:SetOrientation("VERTICAL")
-gridBar:SetMinMaxValues(0, 0)
-gridBar:SetValueStep(1)
-gridBar:SetValue(0)
-local gbg = gridBar:CreateTexture(nil, "BACKGROUND")
-gbg:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
-gbg:SetAllPoints(gridBar)
-gbg:SetVertexColor(0, 0, 0, .5)
-gridBar:SetThumbTexture("Interface\\ChatFrame\\ChatFrameBackground")
-local gth = gridBar:GetThumbTexture()
-gth:SetWidth(10); gth:SetHeight(22)
-gth:SetVertexColor(S.BLUE[1], S.BLUE[2], S.BLUE[3], .9)
+-- scroll bar: the game's own, with arrow buttons
+gridBar = StdBar(macros, "SHROGridBar")
+gridBar:SetWidth(16)
+gridBar:SetPoint("TOPRIGHT", macros, "TOPRIGHT", -6, -(10 + 16))
+gridBar:SetHeight(4 * (BTN + SP) - SP - 32)
 gridBar:SetScript("OnValueChanged", function()
 	if gridBusy then return end
 	UI.rowOff = math.floor(arg1 + .5)
 	RefreshGrid()
 end)
+gridBar.up:SetScript("OnClick", function() UI.rowOff = (UI.rowOff or 0) - 1; RefreshGrid() end)
+gridBar.down:SetScript("OnClick", function() UI.rowOff = (UI.rowOff or 0) + 1; RefreshGrid() end)
 gridBar:EnableMouseWheel(true)
 gridBar:SetScript("OnMouseWheel", GridWheel)
 macros:EnableMouseWheel(true)
@@ -671,6 +698,12 @@ local function LoadEditor()
 	nameEdit:SetText(m and m.name or "")
 	textEdit:SetText(m and m.text or "")
 	UI.loading = false
+	-- show the top of the text, not the end where the cursor lands after SetText
+	textEdit:SetCursorPosition(0)
+	textScroll:SetVerticalScroll(0)
+	S.After(.05, function()
+		if not textEdit:HasFocus() then textScroll:SetVerticalScroll(0) end
+	end)
 	iconTex:SetTexture((m and m.icon) or DEFAULT_ICON)
 	UpdateCounter()
 end
@@ -678,7 +711,7 @@ end
 -- icon button
 iconBtn = CreateFrame("Button", "SHROIconButton", macros)
 iconBtn:SetWidth(38); iconBtn:SetHeight(38)
-iconBtn:SetPoint("TOPLEFT", macros, "TOPLEFT", 10, -198)
+iconBtn:SetPoint("TOPLEFT", macros, "TOPLEFT", 10, -181)
 iconBtn:SetBackdrop({
 	bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
 	edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -700,9 +733,9 @@ iconBtn:SetScript("OnEnter", function()
 end)
 iconBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-nameEdit = MakeEdit("SHRONameEdit", macros, 60, -200, 140, 16, function() EditorChanged() end)
+nameEdit = MakeEdit("SHRONameEdit", macros, 60, -183, 140, 16, function() EditorChanged() end)
 
-local shareBtn = MakeButton("SHROShareButton", macros, "Share", 208, -198, 70, function()
+local shareBtn = MakeButton("SHROShareButton", macros, "Share", 212, -181, 76, function()
 	if UI.OpenShare then UI.OpenShare() end
 end)
 StaticPopupDialogs["SHRO_DELETE_BUTTON"] = {
@@ -721,7 +754,7 @@ StaticPopupDialogs["SHRO_DELETE_BUTTON"] = {
 	hideOnEscape = 1,
 }
 
-MakeButton("SHRODeleteButton", macros, "Delete", 282, -198, 70, function()
+MakeButton("SHRODeleteButton", macros, "Delete", 286, -181, 76, function()
 	local m = S.GetSlot(Key(), UI.sel)
 	if not S.SlotUsed(m) then return end
 	local nm = S.Trim(m.name)
@@ -735,7 +768,7 @@ for n = 1, 8 do
 	local m = 9 - n   -- skull first
 	local b = CreateFrame("Button", nil, macros)
 	b:SetWidth(18); b:SetHeight(18)
-	b:SetPoint("TOPLEFT", macros, "TOPLEFT", 46 + (n - 1) * 20, -228)
+	b:SetPoint("TOPLEFT", macros, "TOPLEFT", 46 + (n - 1) * 20, -211)
 	local t = b:CreateTexture(nil, "ARTWORK")
 	t:SetAllPoints(b)
 	t:SetTexture(RAID_ICONS)
@@ -757,13 +790,13 @@ for n = 1, 8 do
 end
 
 local playerPick  -- the roster popup, made further down
-MakeButton("SHROInsertPlayer", macros, "Player", 212, -226, 70, function()
+MakeButton("SHROInsertPlayer", macros, "Player", 212, -205, 76, function()
 	if playerPick then playerPick.Open(function(name)
 		textEdit:SetFocus()
 		textEdit:Insert(name)
 	end) end
 end)
-MakeButton("SHROInsertTemplate", macros, "Template", 286, -226, 76, function()
+MakeButton("SHROInsertTemplate", macros, "Template", 212, -229, 76, function()
 	local line = "/raid ***ASSIGNMENTS***"
 	local cur = textEdit:GetText() or ""
 	-- already the first line: nothing to add
@@ -776,21 +809,22 @@ MakeButton("SHROInsertTemplate", macros, "Template", 286, -226, 76, function()
 	textEdit:SetFocus()
 end)
 
-MakeLabel(macros, "Enter commands, one per line (/raid, /rw, /p, /s, /g):", 10, -256, "GameFontNormalSmall")
+MakeLabel(macros, "Commands, one per line (/raid, /rw, /p, /s, /g):", 10, -239, "GameFontNormalSmall")
 counter = macros:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-counter:SetPoint("TOPRIGHT", macros, "TOPRIGHT", -12, -257)
+counter:SetPoint("TOPRIGHT", macros, "TOPRIGHT", -12, -240)
 counter:SetWidth(120); counter:SetHeight(12); counter:SetJustifyH("RIGHT")
 
 local box = CreateFrame("Frame", nil, macros)
-box:SetPoint("TOPLEFT", macros, "TOPLEFT", 10, -272)
+box:SetPoint("TOPLEFT", macros, "TOPLEFT", 10, -255)
 box:SetPoint("BOTTOMRIGHT", macros, "BOTTOMRIGHT", -10, 10)
 box:SetBackdrop(BOX_BACKDROP)
 box:SetBackdropColor(0, 0, 0, .8)
 box:SetBackdropBorderColor(.5, .5, .5, 1)
 
-local textScroll = CreateFrame("ScrollFrame", "SHROEditScroll", box, "UIPanelScrollFrameTemplate")
+textScroll = CreateFrame("ScrollFrame", "SHROEditScroll", box, "UIPanelScrollFrameTemplate")
 textScroll:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -6)
 textScroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -26, 6)
+PlaceBoxBar("SHROEditScroll", box)
 textEdit = CreateFrame("EditBox", "SHROEditText", textScroll)
 textEdit:SetMultiLine(true)
 textEdit:SetAutoFocus(false)
@@ -811,11 +845,17 @@ textEdit:SetScript("OnCursorChanged", function()
 	local top = -y
 	local scroll = textScroll:GetVerticalScroll()
 	local height = textScroll:GetHeight()
+	local want = scroll
 	if top < scroll then
-		textScroll:SetVerticalScroll(top)
+		want = top
 	elseif top + h > scroll + height then
-		textScroll:SetVerticalScroll(top + h - height)
+		want = top + h - height
 	end
+	-- never past the ends of what can scroll, or the bar has to be dragged back first
+	local range = textScroll:GetVerticalScrollRange() or 0
+	if want > range then want = range end
+	if want < 0 then want = 0 end
+	if want ~= scroll then textScroll:SetVerticalScroll(want) end
 end)
 
 -------------------------------------------------------------------------------
@@ -894,16 +934,16 @@ function playerPick.Open(cb)
 end
 
 -------------------------------------------------------------------------------
--- Players tab: swap someone out
+-- Swap players: replace someone in every button (covers the window, like the icon picker)
 -------------------------------------------------------------------------------
-local players = MakePane()
-MakeLabel(players, "Someone is absent? Swap them out of every button's text.", 10, -12, "GameFontNormalSmall")
-MakeLabel(players, "From", 10, -40, "GameFontHighlight")
-local fromEdit = MakeEdit("SHROFromEdit", players, 56, -36, 140, 24)
-MakeLabel(players, "To", 10, -68, "GameFontHighlight")
-local toEdit = MakeEdit("SHROToEdit", players, 56, -64, 140, 24)
+local players = MakeOverlay("SHROSwapPane", 13)
+MakeLabel(players, "Someone is absent? Swap them out of every button's text.", 10, -36, "GameFontNormalSmall")
+MakeLabel(players, "From", 10, -64, "GameFontHighlight")
+local fromEdit = MakeEdit("SHROFromEdit", players, 56, -60, 140, 24)
+MakeLabel(players, "To", 10, -92, "GameFontHighlight")
+local toEdit = MakeEdit("SHROToEdit", players, 56, -88, 140, 24)
 local swapResult = players:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-swapResult:SetPoint("TOPLEFT", players, "TOPLEFT", 10, -126)
+swapResult:SetPoint("TOPLEFT", players, "TOPLEFT", 10, -150)
 swapResult:SetWidth(350); swapResult:SetJustifyH("LEFT")
 
 local function DoSwap(onlyKey)
@@ -918,16 +958,16 @@ local function DoSwap(onlyKey)
 	UI.Refresh()
 end
 
-MakeButton("SHROSwapAll", players, "Replace everywhere", 206, -34, 150, function() DoSwap(nil) end)
-MakeButton("SHROSwapOne", players, "Only in this one", 206, -62, 150, function() DoSwap(Key()) end)
-MakeButton("SHROSwapPick", players, "Pick...", 56, -92, 80, function()
+MakeButton("SHROSwapAll", players, "Replace everywhere", 206, -58, 150, function() DoSwap(nil) end)
+MakeButton("SHROSwapOne", players, "Only in this one", 206, -86, 150, function() DoSwap(Key()) end)
+MakeButton("SHROSwapPick", players, "Pick...", 56, -116, 80, function()
 	playerPick.Open(function(name)
 		if S.Trim(fromEdit:GetText()) == "" then fromEdit:SetText(name) else toEdit:SetText(name) end
 	end)
 end)
 
-MakeLabel(players, "In your group (click a name to fill From, then To)", 10, -150, "GameFontNormalSmall")
-local playerGrid = RosterGrid(players, 10, -168, 4, 11, 88, function(name)
+MakeLabel(players, "In your group (click a name to fill From, then To)", 10, -174, "GameFontNormalSmall")
+local playerGrid = RosterGrid(players, 10, -192, 4, 10, 88, function(name)
 	if S.Trim(fromEdit:GetText()) == "" then
 		fromEdit:SetText(name)
 	elseif S.Trim(toEdit:GetText()) == "" then
@@ -935,6 +975,15 @@ local playerGrid = RosterGrid(players, 10, -168, 4, 11, 88, function(name)
 	else
 		fromEdit:SetText(name); toEdit:SetText("")
 	end
+end)
+
+-------------------------------------------------------------------------------
+MakeButton("SHROSwapClose", players, "Close", 304, -9, 58, function() players:Hide() end)
+
+-- the button in the strategy editor that opens it, in the gap beside the character counter
+MakeButton("SHROSwapOpen", macros, "Swap", 286, -205, 76, function()
+	players:Show()
+	playerGrid.Refresh()
 end)
 
 -------------------------------------------------------------------------------
@@ -948,14 +997,15 @@ rosterHelp:SetJustifyH("LEFT"); rosterHelp:SetJustifyV("TOP")
 rosterHelp:SetText("From Raid-Helper: on the Discord signup click Comp, then Visit Site. Export the comp as \"Groups as columns, players side by side\" with a comma delimiter and paste it here. A \"-\" is an empty slot. \"A / B\" is two characters for one person: the one already in your raid is used, otherwise the first.")
 
 local rosterBox = CreateFrame("Frame", nil, rosterPane)
-rosterBox:SetPoint("TOPLEFT", rosterPane, "TOPLEFT", 10, -72)
-rosterBox:SetWidth(352); rosterBox:SetHeight(84)
+rosterBox:SetPoint("TOPLEFT", rosterPane, "TOPLEFT", 10, -62)
+rosterBox:SetWidth(352); rosterBox:SetHeight(94)
 rosterBox:SetBackdrop(BOX_BACKDROP)
 rosterBox:SetBackdropColor(0, 0, 0, .8)
 rosterBox:SetBackdropBorderColor(.5, .5, .5, 1)
 local rosterScroll = CreateFrame("ScrollFrame", "SHRORosterScroll", rosterBox, "UIPanelScrollFrameTemplate")
 rosterScroll:SetPoint("TOPLEFT", rosterBox, "TOPLEFT", 6, -6)
 rosterScroll:SetPoint("BOTTOMRIGHT", rosterBox, "BOTTOMRIGHT", -26, 6)
+PlaceBoxBar("SHRORosterScroll", rosterBox)
 local rosterEdit = CreateFrame("EditBox", "SHRORosterEdit", rosterScroll)
 rosterEdit:SetMultiLine(true)
 rosterEdit:SetAutoFocus(false)
@@ -1029,16 +1079,27 @@ rosterEdit:SetScript("OnTextChanged", function()
 	RefreshRoster()
 end)
 
-MakeButton("SHROInviteRoster", rosterPane, "Invite everyone", 10, -162, 100, function()
+-- one row of four, equal width and spacing; the tooltips carry the full names
+local function RosterBtn(name, text, x, w, tip, fn)
+	local b = MakeButton(name, rosterPane, text, x, -162, w, fn)
+	b:SetScript("OnEnter", function()
+		GameTooltip:SetOwner(this, "ANCHOR_BOTTOM")
+		GameTooltip:SetText(tip)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return b
+end
+RosterBtn("SHROInviteRoster", "Invite", 10, 82, "Invite everyone on the roster", function()
 	if rosterParsed then S.RosterInvite(rosterParsed) end
 end)
-MakeButton("SHROArrangeRoster", rosterPane, "Arrange groups", 114, -162, 100, function()
+RosterBtn("SHROArrangeRoster", "Arrange", 98, 82, "Arrange the raid groups", function()
 	if rosterParsed then S.RosterArrange(rosterParsed) end
 end)
-MakeButton("SHROClearRoster", rosterPane, "Clear", 218, -162, 52, function()
+RosterBtn("SHROClearRoster", "Clear", 186, 82, "Clear the pasted roster", function()
 	rosterEdit:SetText("")
 end)
-MakeButton("SHRONickButton", rosterPane, "Nicknames", 274, -162, 88, function()
+RosterBtn("SHRONickButton", "Nicknames", 274, 88, "Names the roster uses for characters", function()
 	if UI.OpenNicknames then UI.OpenNicknames() end
 end)
 
@@ -1338,6 +1399,7 @@ local function OpenPicker()
 	BuildPickData()
 	pickBar.off = 0
 	UpdatePick()
+	players:Hide()
 	pick:Show()
 end
 dd:SetScript("OnMouseUp", function() if arg1 == "LeftButton" then OpenPicker() end end)
@@ -1532,19 +1594,14 @@ for i = 1, IROWS * ICOLS do
 end
 
 MakeLabel(ipick, "Search", 10, -14, "GameFontNormalSmall")
-ipick.filter = MakeEdit("SHROIconFilter", ipick, 54, -10, 160, 40, function() FilterIcons() end)
-MakeButton("SHROIconUseTyped", ipick, "Use typed", 224, -9, 76, function()
-	local t = S.Trim(ipick.filter:GetText())
-	if t == "" then return end
-	if not string.find(t, "\\", 1, true) then t = "Interface\\Icons\\" .. t end
-	ChooseIcon(t)
-end)
-MakeButton("SHROIconClose", ipick, "Close", 304, -9, 58, function() ipick:Hide() end)
+ipick.filter = MakeEdit("SHROIconFilter", ipick, 54, -10, 200, 40, function() FilterIcons() end)
+MakeButton("SHROIconClose", ipick, "Close", 278, -9, 66, function() ipick:Hide() end)
 
 iconBtn:SetScript("OnClick", function()
 	if ipick:IsShown() then ipick:Hide(); return end
 	ipick.filter:SetText("")
 	FilterIcons()
+	players:Hide()
 	ipick:Show()
 end)
 
@@ -1555,7 +1612,7 @@ function UI.IconReport()
 	for i = 1, table.getn(UI.iconReport or {}) do S.Print(UI.iconReport[i]) end
 end
 
-function UI.ClosePickers() pick:Hide(); ipick:Hide(); nickPane:Hide(); sharePane:Hide() end
+function UI.ClosePickers() pick:Hide(); ipick:Hide(); nickPane:Hide(); sharePane:Hide(); players:Hide() end
 
 -------------------------------------------------------------------------------
 -- Side tabs, spellbook style, down the right edge
@@ -1589,7 +1646,7 @@ for i = 1, table.getn(TABS) do
 	t.tip = info.tip
 	t:SetScript("OnClick", function()
 		UI.tab = this.key
-		pick:Hide(); ipick:Hide(); catMenu:Hide(); nickPane:Hide()
+		pick:Hide(); ipick:Hide(); catMenu:Hide(); nickPane:Hide(); players:Hide()
 		UI.Refresh()
 	end)
 	t:SetScript("OnEnter", function()
@@ -1689,20 +1746,53 @@ local function UpdateStatus()
 	end
 end
 
+-- the Settings tab holds three pages: strategies, attendance and attendance guild sync
+local setNav = {}
+do
+	local pages = { { "strategies", "Strategies", 100 }, { "att_settings", "Attendance", 100 }, { "att_sync", "Guild sync", 100 } }
+	for i = 1, table.getn(pages) do
+		local pg = pages[i]
+		local b = MakeButton("SHROSettingsNav" .. i, Config, pg[2], 18 + (i - 1) * 106, -72, pg[3], function()
+			UI.setSub = this.sub
+			UI.Refresh()
+		end)
+		b.sub = pg[1]
+		b:Hide()
+		setNav[i] = b
+	end
+end
+
 function UI.Refresh()
 	if not Config:IsShown() or not S.db then return end
 	FitText(ddText, S.InstanceName(Key()), W - 36 - 130 - 44)
 	catText:SetText(S.CatName(S.CatOf(Key())))
 	UpdateStatus()
 
-	macros:Hide(); players:Hide(); settings:Hide(); rosterPane:Hide()
-	if UI.tab ~= "macros" and UI.tab ~= nil then sharePane:Hide() end
-	if UI.tab == "roster" then
+	macros:Hide(); settings:Hide(); rosterPane:Hide()
+	if UI.tab ~= "macros" and UI.tab ~= nil then sharePane:Hide(); players:Hide() end
+	local isAtt = UI.tab and string.find(UI.tab, "^att_")
+	local attTab = isAtt and UI.tab or nil
+	local isSet = (UI.tab == "settings")
+	if isSet and UI.setSub and UI.setSub ~= "strategies" then attTab = UI.setSub end
+	if isAtt or isSet then
+		cat:Hide(); dd:Hide(); catMenu:Hide(); pick:Hide(); ipick:Hide(); nickPane:Hide()
+	else
+		cat:Show(); dd:Show()
+	end
+	for i = 1, table.getn(setNav) do
+		if isSet then
+			setNav[i]:Show()
+			if setNav[i].sub == (UI.setSub or "strategies") then setNav[i]:Disable() else setNav[i]:Enable() end
+		else
+			setNav[i]:Hide()
+		end
+	end
+	if UI.AttRefresh then UI.AttRefresh(attTab) end
+	if attTab then
+		-- the attendance panes show themselves
+	elseif UI.tab == "roster" then
 		rosterPane:Show()
 		LoadRoster()
-	elseif UI.tab == "players" then
-		players:Show()
-		playerGrid.Refresh()
 	elseif UI.tab == "settings" then
 		settings:Show()
 		minimapCheck:SetChecked(not S.db.minimapHidden and 1 or nil)
@@ -1737,10 +1827,24 @@ S.On("RAID_ROSTER_UPDATE", RosterChanged)
 S.On("PARTY_MEMBERS_CHANGED", RosterChanged)
 
 Config:SetScript("OnShow", function() UI.Refresh() end)
-Config:SetScript("OnHide", function() pick:Hide(); ipick:Hide(); pp:Hide(); catMenu:Hide(); nickPane:Hide() end)
+Config:SetScript("OnHide", function() players:Hide(); pick:Hide(); ipick:Hide(); pp:Hide(); catMenu:Hide(); nickPane:Hide(); if UI.AttHide then UI.AttHide() end end)
 
 function UI.Toggle()
 	if Config:IsShown() then Config:Hide() else Config:Show() end
+end
+
+-- open the window on a given tab
+function UI.Open(tab)
+	if tab then
+		UI.tab = tab
+		pick:Hide(); ipick:Hide(); catMenu:Hide(); nickPane:Hide(); players:Hide()
+	end
+	if Config:IsShown() then UI.Refresh() else Config:Show() end
+end
+
+-- the attendance data changed: redraw when an attendance tab is showing
+function UI.AttChanged()
+	if UI.tab and (string.find(UI.tab, "^att_") or UI.tab == "settings") then UI.Refresh() end
 end
 
 end)

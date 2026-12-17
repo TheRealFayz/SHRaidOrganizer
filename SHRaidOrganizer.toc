@@ -1,6 +1,6 @@
 ## Interface: 11200
 ## Title: SHRaidOrganizer
-## Notes: Raid assignments and kill orders per boss. Edit them here, post them to raid chat with one click.
+## Notes: Raid assignments and kill orders per boss, posted to raid chat with one click. Also keeps raid attendance for loot rules.
 ## Author: Fayz
 ## OptionalDeps: !!!ClassicAPI
 ## SavedVariables: SHRaidOrganizerDB
@@ -13,3 +13,9 @@ Share.lua
 UI.lua
 Bar.lua
 Minimap.lua
+AttCore.lua
+AttData.lua
+AttTracker.lua
+AttSync.lua
+AttAccounts.lua
+AttUI.lua

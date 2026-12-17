@@ -165,6 +165,13 @@ end
 SLASH_SHRO1 = "/shro"
 SLASH_SHRO2 = "/raidorganizer"
 SlashCmdList["SHRO"] = function(msg)
+	-- "/shro att ..." is the attendance commands (same as /shatt), names keep their case
+	local _, _, attRest = string.find(msg or "", "^%s*[aA][tT][tT]%s*(.-)%s*$")
+	if attRest and S.Att and S.Att.Run then
+		local ok, err = pcall(S.Att.Run, attRest)
+		if not ok then S.Print("|cffff5555error|r " .. tostring(err)) end
+		return
+	end
 	msg = string.lower(S.Trim(msg))
 	local _, _, n = string.find(msg, "^post%s+(%d+)$")
 	if n then
@@ -182,6 +189,6 @@ SlashCmdList["SHRO"] = function(msg)
 	elseif msg == "" or msg == "show" or msg == "toggle" then
 		S.UI.Toggle()
 	else
-		S.Print("/shro opens the window. /shro post <number> posts that button of the open raid or dungeon. /shro preview toggles preview mode. /shro bar shows or hides the action bar.")
+		S.Print("/shro opens the window. /shro post <number> posts that button of the open raid or dungeon. /shro preview toggles preview mode. /shro bar shows or hides the action bar. /shro att (or /shatt) is attendance: /shro att opens it, /shro att help lists the commands.")
 	end
 end
