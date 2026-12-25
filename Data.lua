@@ -200,8 +200,10 @@ function S.InitData()
 		end
 	end
 	-- clean up anything odd in the saved data
+	-- A place that is not in this version's list keeps its macros (they show up again
+	-- when the place is back), so an older or changed list never costs anyone their text.
 	for key, t in pairs(db.macros) do
-		if type(t) ~= "table" or not byKey[key] then
+		if type(t) ~= "table" then
 			db.macros[key] = nil
 		else
 			for i, m in pairs(t) do
@@ -217,6 +219,55 @@ function S.InitData()
 			end
 		end
 	end
+	S.BackupMacros()
+end
+
+-- A dated copy of every macro, taken when the game loads and the macros have changed
+-- since the last copy. The newest 5 are kept in the saved data (db.macroBackups).
+local function Fingerprint(macros)
+	local keys = {}
+	for key in pairs(macros) do table.insert(keys, key) end
+	table.sort(keys)
+	local parts = {}
+	for _, key in ipairs(keys) do
+		local t = macros[key]
+		local idx = {}
+		for i in pairs(t) do table.insert(idx, i) end
+		table.sort(idx)
+		for _, i in ipairs(idx) do
+			local m = t[i]
+			if S.SlotUsed(m) then
+				table.insert(parts, key .. "#" .. i .. "#" .. (m.name or "") .. "#" .. (m.text or "") .. "#" .. (m.icon or ""))
+			end
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
+local function CopyMacros(macros)
+	local out = {}
+	for key, t in pairs(macros) do
+		out[key] = {}
+		for i, m in pairs(t) do
+			if S.SlotUsed(m) then out[key][i] = { name = m.name, text = m.text, icon = m.icon, id = m.id } end
+		end
+	end
+	return out
+end
+
+function S.BackupMacros()
+	local db = S.db
+	if type(db.macroBackups) ~= "table" then db.macroBackups = {} end
+	local list = db.macroBackups
+	local text = Fingerprint(db.macros)
+	if text == "" then return end
+	local print_ = 5381
+	for j = 1, string.len(text) do print_ = math.mod(print_ * 33 + string.byte(text, j), 16777213) end
+	local last = list[table.getn(list)]
+	if last and last.print == print_ then return end
+	local stamp = date and date("%Y-%m-%d %H:%M") or tostring(time())
+	table.insert(list, { date = stamp, print = print_, macros = CopyMacros(db.macros) })
+	while table.getn(list) > 5 do table.remove(list, 1) end
 end
 
 function S.Macros(key)
