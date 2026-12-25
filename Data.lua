@@ -76,6 +76,7 @@ S.INSTANCES = {
 	{ "kaz", "Lord Kazzak (Blasted Lands)", "world" },
 	{ "nov", "Nerubian Overseer (Eastern Plaguelands)", "world" },
 	{ "ost", "Ostarius (Tanaris)", "world" },
+	{ "snb", "Snowball (Winter Veil Vale)", "world" },
 	{ "tae", "Taerar (Ashenvale, Duskwood, Feralas, or The Hinterlands)", "world" },
 	{ "cow", "The Cow King (Mumu Grove / Elwynn Forest)", "world" },
 	{ "yso", "Ysondre (Ashenvale, Duskwood, Feralas, or The Hinterlands)", "world" },
