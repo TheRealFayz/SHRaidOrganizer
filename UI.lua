@@ -1120,11 +1120,11 @@ local nickPane = MakeOverlay("SHRONickPane", 14)
 MakeLabel(nickPane, "Nicknames", 10, -10, "GameFontNormal")
 local nickHelp = nickPane:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 nickHelp:SetPoint("TOPLEFT", nickPane, "TOPLEFT", 10, -28)
-nickHelp:SetWidth(350); nickHelp:SetHeight(36)
+nickHelp:SetWidth(350); nickHelp:SetHeight(40)
 nickHelp:SetJustifyH("LEFT"); nickHelp:SetJustifyV("TOP")
-nickHelp:SetText("If the export has someone's Discord name instead of their character, add it here. The character can be two names split by a slash.")
-MakeLabel(nickPane, "Name in the export", 10, -70, "GameFontNormalSmall")
-MakeLabel(nickPane, "Character", 190, -70, "GameFontNormalSmall")
+nickHelp:SetText("If the export has someone's Discord name instead of their character, add it here. Adding the same name again adds another character (an alt). Inviting tries them in order until one is online, and all of them count as one player for attendance.")
+MakeLabel(nickPane, "Name in the export", 10, -72, "GameFontNormalSmall")
+MakeLabel(nickPane, "Character (or alt)", 190, -72, "GameFontNormalSmall")
 local nickFrom = MakeEdit("SHRONickFrom", nickPane, 14, -84, 160, 30)
 local nickTo = MakeEdit("SHRONickTo", nickPane, 194, -84, 110, 30)
 
@@ -1155,15 +1155,23 @@ for i = 1, 12 do
 	nickMiss[i] = b
 end
 
-MakeLabel(nickPane, "Saved nicknames", 10, -196, "GameFontNormalSmall")
+MakeLabel(nickPane, "Saved nicknames (click one to add an alt)", 10, -196, "GameFontNormalSmall")
 local nickRows = {}
 for i = 1, 11 do
-	local row = CreateFrame("Frame", nil, nickPane)
+	local row = CreateFrame("Button", nil, nickPane)
 	row:SetWidth(340); row:SetHeight(18)
+	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+	row:SetScript("OnClick", function()
+		if this.from then
+			nickFrom:SetText(this.from)
+			nickTo:SetText("")
+			nickTo:SetFocus()
+		end
+	end)
 	row:SetPoint("TOPLEFT", nickPane, "TOPLEFT", 10, -212 - (i - 1) * 18)
 	row.text = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
-	row.text:SetWidth(290); row.text:SetHeight(12); row.text:SetJustifyH("LEFT")
+	row.text:SetWidth(280); row.text:SetHeight(12); row.text:SetJustifyH("LEFT")
 	row.del = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
 	row.del:SetWidth(22); row.del:SetHeight(18)
 	row.del:SetPoint("RIGHT", row, "RIGHT", 0, 0)
@@ -1197,10 +1205,12 @@ nickRefresh = function()
 		local row, m = nickRows[i], list[i]
 		if m then
 			row.key = m.key
-			row.text:SetText(m.from .. "  =  " .. m.to)
+			row.from = m.from
+			row.text:SetText(m.from .. "  =  " .. string.gsub(m.to, "/", ", "))
 			row:Show()
 		else
 			row.key = nil
+			row.from = nil
 			row:Hide()
 		end
 	end

@@ -190,8 +190,23 @@ function S.SetCount(raid, text, value)
 	return true, name
 end
 
--- everyone who has ever been at a night of this raid, or had a count set
+-- everyone who has ever been at a night of this raid, or had a count set;
+-- alts of one player are listed once, under the first character of the group
 function S.Roster(raid)
+	local all = S.RosterRaw(raid)
+	local out, seen = {}, {}
+	for i = 1, table.getn(all) do
+		local g = S.AltsOf(all[i])
+		local nm = g and g[1] or all[i]
+		if not seen[nm] then
+			seen[nm] = true
+			table.insert(out, nm)
+		end
+	end
+	return out
+end
+
+function S.RosterRaw(raid)
 	local seen, out = {}, {}
 	local r = S.db.raids[raid]
 	if r and r.credits then
@@ -217,6 +232,65 @@ end
 function S.IsOpenNight(raid, night)
 	local a = S.db.active
 	return a and a.raid == raid and a.t == night.t
+end
+
+-------------------------------------------------------------------------------
+-- Alts. Characters saved together under one name in the roster Nicknames
+-- (Discord name = Main/Alt/Alt) count as one player: coming to a raid on any of
+-- them counts for all of them, and the list shows the player once, as the
+-- first character listed. Worked out when counting, so nothing recorded
+-- changes and guild sync is not affected.
+-------------------------------------------------------------------------------
+local altOf   -- lowercase character -> group (list of names, main first)
+
+local function BuildAlts()
+	altOf = {}
+	local map = SHRO.db and SHRO.db.nicknames
+	if map then
+		for _, m in pairs(map) do
+			local group, seen = {}, {}
+			for part in string.gfind(m.to or "", "[^/%s,]+") do
+				local nm = S.ProperName(part)
+				if not seen[string.lower(nm)] then
+					seen[string.lower(nm)] = true
+					table.insert(group, nm)
+				end
+			end
+			if table.getn(group) > 1 then
+				for i = 1, table.getn(group) do
+					local k = string.lower(group[i])
+					if not altOf[k] then altOf[k] = group end
+				end
+			end
+		end
+	end
+	S.altsDirty = false
+end
+
+-- every character that counts as the same player (including this one), or nil
+function S.AltsOf(name)
+	if S.altsDirty ~= false or not altOf then BuildAlts() end
+	return altOf[string.lower(name or "")]
+end
+
+local function NamesFor(name)
+	return S.AltsOf(name) or { name }
+end
+
+local function PresentAny(night, names)
+	for i = 1, table.getn(names) do
+		if S.Present(night, names[i]) then return true end
+	end
+	return false
+end
+
+local function CreditAny(raid, names)
+	local best
+	for i = 1, table.getn(names) do
+		local c = S.Credit(raid, names[i])
+		if c and (not best or c.t > best.t) then best = c end
+	end
+	return best
 end
 
 -------------------------------------------------------------------------------
@@ -249,7 +323,8 @@ function S.Standing(raid, name)
 	local limit = S.ResetLimit()
 	local count, streak, attended, last = 0, 0, 0, nil
 	local marks = {}
-	local credit = S.Credit(raid, name)
+	local names = NamesFor(name)
+	local credit = CreditAny(raid, names)
 	local begun = false
 	if credit then
 		count = credit.n
@@ -259,9 +334,9 @@ function S.Standing(raid, name)
 		local night = nights[i]
 		if credit and night.t <= credit.t then
 			-- before the count was set by hand; that count already covers it
-			if S.Present(night, name) then attended = attended + 1; last = night.t end
+			if PresentAny(night, names) then attended = attended + 1; last = night.t end
 			table.insert(marks, "=")
-		elseif S.Present(night, name) then
+		elseif PresentAny(night, names) then
 			if limit and streak >= limit then count = 0 end
 			count = count + 1
 			streak = 0
@@ -407,10 +482,8 @@ function S.AddManyToNight(text, raid, t)
 	return msg
 end
 
--- a raid night on a past date, for nights that weren't recorded
-function S.AddPastNight(raid, text)
-	if not raid then return nil, "Pick a raid first." end
-	-- month/day/year; the year can be left off for this year
+-- a date typed as MM/DD/YYYY (the year can be left off) -> the time of that evening, or nil and why
+function S.ParseDate(text)
 	local _, _, m, d, y = string.find(S.Trim(text or ""), "^(%d%d?)/(%d%d?)/(%d%d%d%d)$")
 	if not m then
 		_, _, m, d = string.find(S.Trim(text or ""), "^(%d%d?)/(%d%d?)$")
@@ -423,6 +496,14 @@ function S.AddPastNight(raid, text)
 	local ok, t = pcall(time, { year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 20, min = 0, sec = 0 })
 	if not ok or not t then return nil, "That date could not be read." end
 	if t > time() then return nil, "That date is in the future." end
+	return t
+end
+
+-- a raid night on a past date, for nights that weren't recorded
+function S.AddPastNight(raid, text)
+	if not raid then return nil, "Pick a raid first." end
+	local t, why = S.ParseDate(text)
+	if not t then return nil, why end
 	if S.IsDeleted(raid, t) then
 		-- a night on that date was deleted before; adding it again on purpose brings it back
 		local list = S.db.deleted

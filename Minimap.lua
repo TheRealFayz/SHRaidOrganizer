@@ -45,6 +45,9 @@ button:SetScript("OnEnter", function()
 		GameTooltip:AddLine(S.InstanceName(S.db.last) .. ": " .. S.CountUsed(S.db.last) .. " buttons", 1, 1, 1)
 		if S.db.preview then GameTooltip:AddLine("Preview mode is on", 1, 1, 0) end
 	end
+	if S.Att and S.Att.db and S.Att.InboxList and S.Att.IsGuildMaster() and table.getn(S.Att.InboxList()) > 0 then
+		GameTooltip:AddLine("Attendance: " .. table.getn(S.Att.InboxList()) .. " change(s) waiting for your approval", 1, .82, 0)
+	end
 	if S.Att and S.Att.db and S.Att.ActiveNight then
 		local night, raid = S.Att.ActiveNight()
 		if night then

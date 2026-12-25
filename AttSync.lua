@@ -20,6 +20,12 @@
 --      master can send newer settings to someone who missed them.
 --   P  /shatt ping: everyone with the addon answers with
 --   Q  their version, rank and whether they are sharing.
+--   K  check number of the nickname list; when it differs, both sides send
+--   M  one character on a nickname (with a time stamp; the newest change wins)
+--   X  an officer's manual change, sent to the guild master for approval
+--      (it is not shared with anyone else), possibly in several parts.
+--   Y  the guild master's answer to an X: approved or rejected.
+--   W  the officer withdrew a change that was waiting.
 --   F  the guild master pressed Sync now: everyone sends their summary back,
 --      so anything only they have reaches the rest of the guild.
 --
@@ -187,6 +193,9 @@ local function Uncode(code)
 	return code
 end
 
+S.Code, S.Uncode = Code, Uncode
+S.QueueMessage = Queue
+
 local function Stamp(night, v)
 	if v == true then return night.t end
 	return v
@@ -254,6 +263,56 @@ local function Hash(raid)
 	return h
 end
 
+-- Nicknames (and the alts on them) are shared too. Each character on a nickname
+-- is one record with a time stamp; the newest change wins. A check number over
+-- all records rides along with the summary, and when it differs both sides
+-- send their records, so every member ends up with the same list.
+local function NickHash()
+	local list = {}
+	for _, r in ipairs(SHRO.NickRecords()) do
+		table.insert(list, r.key .. "|" .. string.lower(r.char) .. (r.on and "+" or "-") .. r.t)
+	end
+	table.sort(list)
+	local text = table.concat(list, ";")
+	local h = 5381
+	for j = 1, string.len(text) do
+		h = math.mod(h * 33 + string.byte(text, j), 16777213)
+	end
+	return h
+end
+S.NickHash = NickHash
+
+local function NickMsg(key, from, char, t, on)
+	return "M^" .. key .. "^" .. from .. "^" .. char .. "^" .. t .. "^" .. (on and "1" or "0")
+end
+
+-- one edit made here, sent right away
+function S.NickSend(key, from, char, t, on)
+	if S.SyncActive and S.SyncActive() then Queue(NickMsg(key, from, char, t, on)) end
+end
+
+local function SendNickRecords()
+	for _, r in ipairs(SHRO.NickRecords()) do Queue(NickMsg(r.key, r.from, r.char, r.t, r.on)) end
+end
+
+local nickAnswered = {}
+
+local function OnNickCheck(sender, parts)
+	if parts[2] == tostring(NickHash()) then return end
+	S.After(1 + math.random() * 4, function()
+		if nickAnswered[sender] and GetTime() - nickAnswered[sender] < 60 then return end
+		nickAnswered[sender] = GetTime()
+		SendNickRecords()
+		Queue("K^" .. NickHash())
+	end)
+end
+
+local function OnNickRecord(parts)
+	local key, from, char, t = parts[2], parts[3], parts[4], tonumber(parts[5])
+	if not key or not from or not char or not t then return end
+	if SHRO.NickApply(key, from, char, t, parts[6] == "1") then S.UIChanged() end
+end
+
 local lastSummary, lastDigest = 0, ""
 
 -- every raid's check number together, to see if anything changed
@@ -261,7 +320,7 @@ local function Digest()
 	local raids = S.RaidNames()
 	local out = ""
 	for i = 1, table.getn(raids) do out = out .. Code(raids[i]) .. Hash(raids[i]) .. ";" end
-	return out
+	return out .. "n" .. NickHash()
 end
 
 function S.SendSummary()
@@ -283,6 +342,7 @@ function S.SendSummary()
 		if line == "" then line = parts[i] else line = line .. ";" .. parts[i] end
 	end
 	Queue(head .. line)
+	Queue("K^" .. NickHash())
 	return true
 end
 
@@ -364,6 +424,8 @@ local function Split(text, sep)
 		start = a + 1
 	end
 end
+
+S.Split = Split
 
 -- merge one raid night from another player; true if anything changed
 function S.MergeNight(raid, t, entries)
@@ -516,6 +578,8 @@ S.On("CHAT_MSG_ADDON", function(prefix)
 	if not S.SyncActive() then Drop("my rank doesn't share"); return end
 	stats.used = stats.used + 1
 	S.syncPeers[sender] = time()
+	-- the guild master is online: changes waiting for their approval can be sent now
+	if rank == 0 and S.GMSeen then S.GMSeen() end
 
 	if kind == "F" then
 		-- only the guild master can ask everyone to send
@@ -527,6 +591,16 @@ S.On("CHAT_MSG_ADDON", function(prefix)
 		end
 	elseif kind == "S" then
 		OnSummary(sender, parts)
+	elseif kind == "K" then
+		OnNickCheck(sender, parts)
+	elseif kind == "M" then
+		OnNickRecord(parts)
+	elseif kind == "X" then
+		if S.OnProposal then S.OnProposal(sender, parts) end
+	elseif kind == "Y" then
+		if S.OnDecision then S.OnDecision(rank, parts) end
+	elseif kind == "W" then
+		if S.OnWithdraw then S.OnWithdraw(sender, parts) end
 	elseif kind == "R" then
 		if parts[2] and parts[3] then claimed[parts[2] .. "|" .. parts[3]] = GetTime() end
 	elseif kind == "N" then

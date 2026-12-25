@@ -18,4 +18,5 @@ AttData.lua
 AttTracker.lua
 AttSync.lua
 AttAccounts.lua
+AttApprove.lua
 AttUI.lua

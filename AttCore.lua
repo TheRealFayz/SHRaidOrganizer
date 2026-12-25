@@ -206,14 +206,15 @@ local function Run(msg)
 	elseif cmd == "end" or cmd == "stop" then
 		S.EndNight(true)
 	elseif cmd == "delete" then
-		if not S.DeleteOpenNight() then
+		if not S.ActiveNight() then
 			S.Print("no raid night is going. Delete past raid nights on the History tab.")
+		else
+			S.DoDeleteNight()
 		end
 	elseif cmd == "add" then
-		S.Print(S.AddManyToNight(rest))
+		S.DoAdd(rest)
 	elseif cmd == "remove" or cmd == "del" then
-		local ok, why = S.RemoveFromNight(rest)
-		S.Print(ok and ("removed " .. S.ProperName(rest)) or why)
+		S.DoRemove(rest)
 	elseif cmd == "set" then
 		local _, _, raidText, name, n = string.find(rest, "^(.-)%s+(%S+)%s+(%d*)$")
 		if not raidText then _, _, raidText, name = string.find(rest, "^(.-)%s+(%S+)$") end
@@ -221,8 +222,7 @@ local function Run(msg)
 			S.Print("use /shatt set bwl Fayz 3 (leave the number off to clear it)")
 		else
 			local raid = S.MatchRaidName(raidText)
-			local ok, why = S.SetCount(raid, name, n or "")
-			S.Print(ok and (raid .. ": " .. S.ProperName(name) .. " set to " .. ((n and n ~= "") and n or "the recorded count")) or why)
+			S.DoCount(raid, name, n or "")
 		end
 	elseif cmd == "import" then
 		local ok, why = S.ImportOld()

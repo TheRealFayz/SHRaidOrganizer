@@ -167,7 +167,23 @@ addEdit:SetScript("OnEscapePressed", function() addDialog:Hide() end)
 
 local function AddAccept()
 	local p = addDialog.target
-	if p then S.Print(S.AddManyToNight(addEdit:GetText(), p.raid, p.t)) end
+	if p then
+		if p.date then
+			-- a past raid night: made together with who was there
+			if S.DoPastNight(p.raid, p.date, addEdit:GetText()) then
+				local t = S.ParseDate(p.date)
+				local night = t and S.MatchNight(p.raid, t)
+				if night then
+					UI.tab = "att_history"
+					S.keepExpanded = true
+					S.expanded = night.t
+					S.UIChanged()
+				end
+			end
+		else
+			S.DoAdd(addEdit:GetText(), p.raid, p.t)
+		end
+	end
 	addDialog:Hide()
 end
 
@@ -189,9 +205,9 @@ addDialog:SetScript("OnHide", function()
 end)
 
 -- mark players present at one raid night
-local function AskAdd(raid, t)
-	addDialog.target = { raid = raid, t = t }
-	addWhere:SetText(raid .. ", " .. S.FormatDate(t))
+local function AskAdd(raid, t, date)
+	addDialog.target = { raid = raid, t = t, date = date }
+	addWhere:SetText(raid .. ", " .. (date or S.FormatDate(t)))
 	addEdit:SetText("")
 	addDialog:Show()
 	addEdit:SetFocus()
@@ -201,16 +217,7 @@ end
 local function AskCount(raid, name)
 	local st = S.Standing(raid, name)
 	Ask("Set " .. name .. "'s " .. raid .. " count.\nRaids after today count on top of it.\nLeave it empty to go back to the recorded raid nights.", tostring(st.count), function(text)
-		local ok, why = S.SetCount(raid, name, text)
-		if ok then
-			if S.Trim(text) == "" then
-				S.Print(name .. "'s " .. raid .. " count is from the recorded raid nights again.")
-			else
-				S.Print(name .. "'s " .. raid .. " count set to " .. S.Trim(text) .. ".")
-			end
-		else
-			S.Print(why)
-		end
+		S.DoCount(raid, name, text)
 	end)
 end
 
@@ -222,25 +229,20 @@ local function AskNewPlayer(raid)
 			S.Print("type a name and a count, like: Fayz 3")
 			return
 		end
-		local ok, why = S.SetCount(raid, name, n)
-		if ok then S.Print(S.ProperName(name) .. "'s " .. raid .. " count set to " .. n .. ".") else S.Print(why) end
+		S.DoCount(raid, name, n)
 	end)
 end
 
 -- a raid night that wasn't recorded, then who was there
 local function AskPastNight(raid)
 	Ask("Date of the " .. raid .. " raid night,\nas MM/DD/YYYY:", date("%m/%d/%Y"), function(text)
-		local night, why = S.AddPastNight(raid, text)
-		if not night then
+		local t, why = S.ParseDate(text)
+		if not t then
 			S.Print(why)
 			return
 		end
-		UI.tab = "att_history"
-		S.keepExpanded = true
-		S.expanded = night.t
-		S.UIChanged()
-		local t = night.t
-		S.After(.2, function() AskAdd(raid, t) end)
+		-- the raid night is made together with who was there, so it can be approved as one change
+		S.After(.2, function() AskAdd(raid, nil, S.Trim(text)) end)
 	end)
 end
 
@@ -249,6 +251,12 @@ local function Confirm(text, fn)
 	StaticPopup_Show("SHRO_ATT_CONFIRM", text)
 end
 UI.Confirm = Confirm
+
+-- like Confirm, but when the change needs the guild master's approval that question
+-- is the confirmation, so it is not asked twice
+local function Sure(text, fn)
+	if S.NeedsApproval() then fn() else Confirm(text, fn) end
+end
 
 -------------------------------------------------------------------------------
 -- The window belongs to UI.lua; these are its parts the panes build on
@@ -664,6 +672,8 @@ local function PlayerTip(raid, st)
 	local tip = { S.ColoredName(st.name) }
 	local cls = S.db.classes[st.name]
 	if cls then table.insert(tip, GREY .. S.ClassName(cls) .. "|r") end
+	local alts = S.AltsOf(st.name)
+	if alts then table.insert(tip, GREY .. "Counts all of: " .. table.concat(alts, ", ") .. "|r") end
 	table.insert(tip, raid .. ": " .. GOLD .. st.count .. "|r toward loot")
 	if th then
 		if st.eligible then
@@ -713,8 +723,50 @@ local function StandingRow(raid, st)
 	return { text = S.ColoredName(name), right = right, tip = PlayerTip(raid, st), action = function() AskCount(raid, name) end }
 end
 
+-- changes waiting for the guild master: for them to review, for everyone else to see what is pending
+local function PendingLines(lines)
+	if S.IsGuildMaster() then
+		local inbox = S.InboxList()
+		if table.getn(inbox) == 0 then return end
+		table.insert(lines, { header = true, text = "Changes waiting for your approval", right = tostring(table.getn(inbox)) })
+		for i = 1, table.getn(inbox) do
+			local e = inbox[i]
+			local id = e.id
+			table.insert(lines, {
+				text = S.ColoredName(e.by) .. ": " .. S.Describe(e.ch),
+				tip = { S.Describe(e.ch), "From " .. e.by .. ", " .. S.FormatDateTime(e.t), " ",
+					GREEN .. "Click to approve and share it with the guild|r",
+					RED .. "Shift-click to reject it|r" },
+				action = function()
+					Confirm("Approve this change and share it with the guild?\n\n" .. e.by .. ": " .. S.Describe(e.ch), function() S.Approve(id) end)
+				end,
+				shiftAction = function()
+					Confirm("Reject this change?\n\n" .. e.by .. ": " .. S.Describe(e.ch), function() S.Reject(id) end)
+				end,
+			})
+		end
+		return
+	end
+	local pend = S.PendingList()
+	if table.getn(pend) == 0 then return end
+	table.insert(lines, { header = true, text = "Waiting for the guild master", right = tostring(table.getn(pend)) })
+	for i = 1, table.getn(pend) do
+		local e = pend[i]
+		local id = e.id
+		table.insert(lines, {
+			text = GOLD .. "(pending)|r " .. S.Describe(e.ch),
+			tip = { S.Describe(e.ch), "Sent " .. S.FormatDateTime(e.t), "Nothing changes for the guild until the guild master approves it.", " ",
+				GREY .. "Click to withdraw it|r" },
+			action = function()
+				Confirm("Withdraw this change?\n\n" .. S.Describe(e.ch), function() S.CancelPending(id) end)
+			end,
+		})
+	end
+end
+
 local function StandingsLines(raid, filter)
 	local lines = {}
+	PendingLines(lines)
 	if not raid then
 		table.insert(lines, { text = "Pick a raid from the list above.", note = true })
 		return lines
@@ -770,8 +822,8 @@ local function NightNames(raid, night, filter, lines)
 		table.insert(row.tip, " ")
 		table.insert(row.tip, GREY .. "Shift-click to take off this raid night|r")
 		row.shiftAction = function()
-			Confirm("Take " .. name .. " off the " .. raid .. " raid night of " .. S.FormatDate(night.t) .. "?", function()
-				S.RemoveFromNight(name, raid, night.t)
+			Sure("Take " .. name .. " off the " .. raid .. " raid night of " .. S.FormatDate(night.t) .. "?", function()
+				S.DoRemove(name, raid, night.t)
 			end)
 		end
 		table.insert(lines, row)
@@ -780,6 +832,7 @@ end
 
 local function TonightLines(filter)
 	local lines = {}
+	PendingLines(lines)
 	local night, raid = S.ActiveNight()
 	if night then
 		table.insert(lines, { header = true, text = raid, right = "since " .. date("%H:%M", night.t) })
@@ -792,7 +845,7 @@ local function TonightLines(filter)
 		table.insert(lines, { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", text = RED .. "Delete this raid night (a pug)|r",
 			tip = { "Delete this raid night", "For a run that shouldn't count, like a pug.", "Nobody gets credit for it, for everyone you sync with." },
 			action = function()
-				Confirm("Delete tonight's " .. raid .. " raid night? Nobody will get credit for it.", function() S.DeleteOpenNight() end)
+				Sure("Delete tonight's " .. raid .. " raid night? Nobody will get credit for it.", function() S.DoDeleteNight(raid, night.t) end)
 			end })
 		table.insert(lines, { icon = "Interface\\Icons\\Spell_ChargeNegative", text = "End this raid night",
 			tip = { "End this raid night", "Stops marking people present.", "Starting it again tonight carries on the same raid night." },
@@ -841,6 +894,7 @@ end
 
 local function HistoryLines(raid, filter)
 	local lines = {}
+	PendingLines(lines)
 	if not raid then
 		table.insert(lines, { text = "Pick a raid from the list above.", note = true })
 		return lines
@@ -880,9 +934,9 @@ local function HistoryLines(raid, filter)
 			table.insert(lines, { icon = "Interface\\Icons\\Spell_ChargeNegative", text = RED .. "Delete this raid night (a pug)|r",
 				tip = { "Delete this raid night", "Everyone's counts are worked out again without it." },
 				action = function()
-					Confirm("Delete the " .. raid .. " raid night of " .. S.FormatDate(night.t) .. "?", function()
+					Sure("Delete the " .. raid .. " raid night of " .. S.FormatDate(night.t) .. "?", function()
 						S.expanded = nil
-						S.DeleteNight(raid, key)
+						S.DoDeleteNight(raid, key)
 					end)
 				end })
 		end
@@ -996,7 +1050,7 @@ Button("SHROAttDeleteRaid", "Delete its history", 160, -316, 130, function()
 		S.Print("nothing recorded for that raid.")
 		return
 	end
-	Confirm("Delete every " .. raid .. " raid night? With guild sync on it is deleted for everyone you share with. This cannot be undone.", function() S.DeleteRaid(raid) end)
+	Sure("Delete every " .. raid .. " raid night? With guild sync on it is deleted for everyone you share with. This cannot be undone.", function() S.DoDeleteRaid(raid) end)
 end)
 
 local function RefreshSettings()
@@ -1133,9 +1187,9 @@ local function RefreshSync()
 		activityNote:SetText("Sharing is on and syncs by itself. Nothing new from the guild yet.")
 	end
 	if gm then
-		rankNote:SetText("You are the guild master. Everyone's addon follows the ranks you pick here, and your loot rule.")
+		rankNote:SetText("You are the guild master: everyone follows your ranks and loot rule, and manual edits by others wait for your OK.")
 	elseif (S.db.syncVersion or 0) > 0 then
-		rankNote:SetText("Picked by the guild master. Only they can change these, and the loot rule.")
+		rankNote:SetText("Picked by the guild master, who also sets the loot rule and approves your manual changes.")
 	else
 		rankNote:SetText("The guild master picks these. Until their addon shares a choice, the top two ranks share.")
 	end

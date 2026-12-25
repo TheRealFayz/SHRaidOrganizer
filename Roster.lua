@@ -337,15 +337,155 @@ local function ApplyNicknames(groups)
 	return groups
 end
 
+-- Adding a name that is already saved adds the characters to it (as alts), so a
+-- player with several characters can be built up one at a time. Characters are
+-- kept in the order added: the first is tried first when inviting.
+local function AltsChanged()
+	if S.Att then S.Att.altsDirty = true end
+end
+
+-- Every character on a nickname carries a time stamp (db.nickts), and a removed
+-- one leaves a dated note (db.nickdel), so guild sync can merge the lists: the
+-- newest change to each character wins, and nothing needs the guild master.
+local function NickTables()
+	if type(S.db.nickts) ~= "table" then S.db.nickts = {} end
+	if type(S.db.nickdel) ~= "table" then S.db.nickdel = {} end
+end
+
+local function NickId(key, char) return key .. "|" .. string.lower(char) end
+
+local function NickEdit(key, from, char, on)
+	NickTables()
+	local id = NickId(key, char)
+	local old = S.db.nickts[id] or (S.db.nickdel[id] and S.db.nickdel[id].t) or 0
+	local t = time()
+	if t <= old then t = old + 1 end
+	if on then
+		S.db.nickts[id] = t
+		S.db.nickdel[id] = nil
+	else
+		S.db.nickts[id] = nil
+		S.db.nickdel[id] = { t = t, from = from, char = char }
+	end
+	if S.Att and S.Att.NickSend then S.Att.NickSend(key, from, char, t, on) end
+end
+
 function S.AddNickname(from, to)
 	from, to = S.Trim(from), S.Trim(to)
 	if from == "" or to == "" then return false end
-	S.db.nicknames[string.lower(from)] = { from = from, to = to }
+	from = string.gsub(from, "[%^|]", "")
+	local key = string.lower(from)
+	if key == "" then return false end
+	local m = S.db.nicknames[key]
+	local added = {}
+	if not m then
+		-- store the characters one by one, the same way as for an existing name
+		S.db.nicknames[key] = { from = from, to = "" }
+		m = S.db.nicknames[key]
+	end
+	local have = {}
+	for part in string.gfind(m.to, "[^/%s,]+") do have[string.lower(part)] = true end
+	for part in string.gfind(to, "[^/%s,]+") do
+		part = string.gsub(part, "[%^|]", "")
+		if part ~= "" and not have[string.lower(part)] then
+			if m.to == "" then m.to = part else m.to = m.to .. "/" .. part end
+			have[string.lower(part)] = true
+			table.insert(added, part)
+		end
+	end
+	if m.to == "" then S.db.nicknames[key] = nil end
+	for i = 1, table.getn(added) do NickEdit(key, m.from, added[i], true) end
+	AltsChanged()
 	return true
 end
 
 function S.RemoveNickname(key)
+	local m = S.db.nicknames[key]
+	if m then
+		for part in string.gfind(m.to, "[^/%s,]+") do NickEdit(key, m.from, part, false) end
+	end
 	S.db.nicknames[key] = nil
+	AltsChanged()
+end
+
+-- take one character off a saved name (the whole entry goes when it was the last)
+function S.RemoveAlt(key, char)
+	local m = S.db.nicknames[key]
+	if not m then return end
+	local keep = {}
+	for part in string.gfind(m.to, "[^/%s,]+") do
+		if string.lower(part) ~= string.lower(char) then table.insert(keep, part) end
+	end
+	NickEdit(key, m.from, char, false)
+	if table.getn(keep) == 0 then
+		S.db.nicknames[key] = nil
+	else
+		m.to = table.concat(keep, "/")
+	end
+	AltsChanged()
+end
+
+-- names saved before this existed get the oldest possible stamp, so any real
+-- change from anyone beats them
+function S.NickStamp()
+	NickTables()
+	for key, m in pairs(S.db.nicknames) do
+		for part in string.gfind(m.to, "[^/%s,]+") do
+			local id = NickId(key, part)
+			if not S.db.nickts[id] and not S.db.nickdel[id] then S.db.nickts[id] = 1 end
+		end
+	end
+end
+
+-- every record we hold: { key =, from =, char =, t =, on = }
+function S.NickRecords()
+	S.NickStamp()
+	local out = {}
+	for key, m in pairs(S.db.nicknames) do
+		for part in string.gfind(m.to, "[^/%s,]+") do
+			table.insert(out, { key = key, from = m.from, char = part, t = S.db.nickts[NickId(key, part)] or 1, on = true })
+		end
+	end
+	for id, d in pairs(S.db.nickdel) do
+		local _, _, key = string.find(id, "^(.-)|")
+		if key then table.insert(out, { key = key, from = d.from or key, char = d.char or "", t = d.t, on = false }) end
+	end
+	return out
+end
+
+-- a record from the guild; true when it changed anything here
+function S.NickApply(key, from, char, t, on)
+	if not S.db or key == "" or char == "" or not t then return false end
+	NickTables()
+	local id = NickId(key, char)
+	local have = S.db.nickts[id] or (S.db.nickdel[id] and S.db.nickdel[id].t) or 0
+	if t <= have then return false end
+	local m = S.db.nicknames[key]
+	if on then
+		S.db.nickts[id] = t
+		S.db.nickdel[id] = nil
+		if not m then
+			S.db.nicknames[key] = { from = from, to = char }
+		else
+			local found = false
+			for part in string.gfind(m.to, "[^/%s,]+") do
+				if string.lower(part) == string.lower(char) then found = true end
+			end
+			if not found then m.to = m.to .. "/" .. char end
+		end
+	else
+		S.db.nickts[id] = nil
+		S.db.nickdel[id] = { t = t, from = from, char = char }
+		if m then
+			local keep = {}
+			for part in string.gfind(m.to, "[^/%s,]+") do
+				if string.lower(part) ~= string.lower(char) then table.insert(keep, part) end
+			end
+			if table.getn(keep) == 0 then S.db.nicknames[key] = nil else m.to = table.concat(keep, "/") end
+		end
+	end
+	AltsChanged()
+	return true
 end
 
 -- the saved nicknames, sorted by name
@@ -479,27 +619,55 @@ end
 -------------------------------------------------------------------------------
 local convertUntil = 0
 
+-- Inviting works through a player's characters: the first one is tried, and when
+-- the game says nobody by that name is playing, the next one is tried, and so on.
+local inviteRun = 0
+local pendingInvite   -- { name = lowercase name just invited, fail = function }
+local notFoundPat
+
+local function NotFoundName(msg)
+	if not notFoundPat then
+		notFoundPat = false
+		if ERR_CHAT_PLAYER_NOT_FOUND_S then
+			local p = string.gsub(ERR_CHAT_PLAYER_NOT_FOUND_S, "([%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")
+			notFoundPat = "^" .. string.gsub(p, "%%s", "(.+)")
+		end
+	end
+	local _, _, who
+	if notFoundPat then _, _, who = string.find(msg, notFoundPat) end
+	if not who then _, _, who = string.find(msg, "^No player named '(.-)' is currently playing") end
+	return who
+end
+
+S.On("CHAT_MSG_SYSTEM", function(msg)
+	if not pendingInvite or not msg then return end
+	local who = NotFoundName(msg)
+	if who and string.lower(who) == pendingInvite.name then pendingInvite.fail() end
+end)
+
 function S.RosterInvite(groups)
 	local invite = InviteByName or InviteUnit
 	if not invite then S.Print("this client has no invite function."); return end
 	local here = S.RosterSet()
 	local me = string.lower(UnitName("player"))
-	local names = {}
+	local slots = {}
 	for g = 1, 8 do
 		local list = groups[g] or {}
 		for i = 1, table.getn(list) do
-			local name, present = Pick(list[i], here)
+			local _, present = Pick(list[i], here)
 			-- one of the characters may be me
 			local mine = false
 			for a = 1, table.getn(list[i]) do
 				if string.lower(list[i][a]) == me then mine = true end
 			end
-			if not present and not mine then table.insert(names, name) end
+			if not present and not mine then table.insert(slots, list[i]) end
 		end
 	end
-	if table.getn(names) == 0 then S.Print("everyone on the roster is already in your group."); return end
+	if table.getn(slots) == 0 then S.Print("everyone on the roster is already in your group."); return end
 	if S.db.preview then
-		S.Print("preview: would invite " .. table.concat(names, ", "))
+		local names = {}
+		for i = 1, table.getn(slots) do table.insert(names, table.concat(slots[i], "/")) end
+		S.Print("preview: would invite " .. table.concat(names, ", ") .. " (the first character of each that is online)")
 		return
 	end
 	if GetNumRaidMembers() > 0 and not CanLead() then
@@ -507,11 +675,46 @@ function S.RosterInvite(groups)
 		return
 	end
 	convertUntil = GetTime() + 180
-	for i = 1, table.getn(names) do
-		local nm = names[i]
-		S.After((i - 1) * .7, function() invite(nm) end)
+	inviteRun = inviteRun + 1
+	local run = inviteRun
+	local tok = 0
+	local si, ci = 1, 1
+	local sent, missed = 0, {}
+	local step
+	local function advance(invited)
+		tok = tok + 1
+		if invited then sent = sent + 1 else table.insert(missed, table.concat(slots[si], "/")) end
+		si = si + 1
+		ci = 1
+		S.After(.7, step)
 	end
-	S.Print("inviting " .. table.getn(names) .. " player(s). Where two characters are listed, the first one is invited.")
+	step = function()
+		if run ~= inviteRun then return end
+		local slot = slots[si]
+		if not slot then
+			pendingInvite = nil
+			local msg = "invited " .. sent .. " player(s)."
+			if table.getn(missed) > 0 then msg = msg .. " Nobody online for: " .. table.concat(missed, ", ") .. "." end
+			S.Print(msg)
+			return
+		end
+		local name = slot[ci]
+		tok = tok + 1
+		local my = tok
+		pendingInvite = { name = string.lower(name), fail = function()
+			if my ~= tok or run ~= inviteRun then return end
+			tok = tok + 1
+			ci = ci + 1
+			if slot[ci] then S.After(.4, step) else advance(false) end
+		end }
+		invite(name)
+		S.After(1.2, function()
+			if my ~= tok or run ~= inviteRun then return end
+			advance(true)
+		end)
+	end
+	S.Print("inviting " .. table.getn(slots) .. " player(s). Where several characters are listed, the first one that is online is invited.")
+	step()
 end
 
 -- once the first invite is accepted, turn the party into a raid so the rest can join

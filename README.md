@@ -112,9 +112,21 @@ Anyone running the addon in the raid records it. With guild sync on, every offic
 
 All of these are shared through guild sync.
 
+### Alts
+
+A nickname can list several characters. Typing a saved name again adds another character to it, and clicking a saved nickname in the list fills it in so you can add an alt later. Inviting works through the list in order until it finds a character who is online. Alts count as one player for attendance, shown under the first character listed.
+
+### Guild master approval
+
+In a guild, only the guild master changes attendance directly. When anyone else edits it by hand (add or take off a player, set a count, add or delete a raid night, delete a raid's history), a box first asks them to confirm that the change will be sent to the guild master. It is then shown as **(pending)** at the top of their attendance tabs (click one to withdraw it) and nothing changes for the guild.
+
+The guild master gets a small movable window when a change arrives, and again at login. It says who wants the change and exactly what it does, with **Approve** and **Deny** buttons (and Later to close it for now). It doesn't block anything, so the guild master can keep the attendance tabs open and look around before deciding. Waiting changes are also listed at the top of the attendance tabs: click one to approve it and share it with everyone, shift-click to deny it. Changes wait in a saved queue and are sent again when the guild master is online. Recording who is at a raid works as before and needs no approval. Without a guild, edits apply right away.
+
 ### Guild sync
 
 Raid nights are shared with guild members who have the addon, over the hidden guild addon channel. The guild master decides which ranks share, on the attendance **Guild sync** tab. It lists the ranks your guild has, so they can tick Officers only, everyone, or anything in between. Everyone else's addon follows that choice, and the guild master's loot rule too, so every officer sees the same counts.
+
+Nicknames, and the alts on them, are shared the same way. One person only has to enter a nickname or add an alt and everyone who shares gets it. Each character on a nickname is stamped with the time it was added or removed, and the newest change wins, so removing an alt spreads too.
 
 - A player's rank is read from the guild roster, not from what their addon says, so only the chosen ranks can add or change anything.
 - When two officers record the same raid night it becomes one raid night with everyone either of them saw.
